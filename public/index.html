@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Zeppelin IT — Space Shooter</title>
+  <meta name="description" content="Joc 2D cu nave spațiale: autentifică-te, distruge navele inamice și deblochează nivelurile.">
+  <meta name="theme-color" content="#05060f">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2l5 12 9 7-9 3-5-3-5 3-9-3 9-7z' fill='%2300e5ff'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;500;600&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="space" aria-hidden="true"></div>
+
+  <main class="app">
+    <!-- Încărcare -->
+    <section id="screen-loading" class="screen is-active">
+      <p class="loading">Se pornesc motoarele…</p>
+    </section>
+
+    <!-- Autentificare -->
+    <section id="screen-auth" class="screen" aria-labelledby="auth-title">
+      <div class="card auth">
+        <h1 id="auth-title" class="logo">ZEPPELIN<span>IT</span></h1>
+        <p class="tagline">Apără sectorul. Progresul tău rămâne salvat.</p>
+
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" class="tab is-active" data-mode="login" aria-selected="true">Autentificare</button>
+          <button type="button" role="tab" class="tab" data-mode="register" aria-selected="false">Cont nou</button>
+        </div>
+
+        <form id="auth-form" novalidate>
+          <label>
+            <span>Utilizator</span>
+            <input name="username" autocomplete="username" required minlength="3" maxlength="20" pattern="[a-zA-Z0-9_.\-]{3,20}" spellcheck="false" autocapitalize="off">
+          </label>
+          <label>
+            <span>Parolă</span>
+            <input name="password" type="password" autocomplete="current-password" required minlength="6" maxlength="128">
+          </label>
+          <p id="auth-error" class="error" role="alert" hidden></p>
+          <button id="auth-submit" class="btn btn-primary" type="submit">Intră în joc</button>
+        </form>
+        <p class="backend-note" id="backend-note"></p>
+      </div>
+    </section>
+
+    <!-- Meniu niveluri -->
+    <section id="screen-menu" class="screen" aria-labelledby="menu-title">
+      <header class="menu-head">
+        <h1 class="logo logo-sm">ZEPPELIN<span>IT</span></h1>
+        <div class="pilot">
+          <span class="pilot-label">Pilot</span>
+          <strong id="pilot-name"></strong>
+        </div>
+        <button id="logout" class="btn btn-ghost" type="button">Ieșire</button>
+      </header>
+
+      <div class="menu-body">
+        <div class="menu-main">
+          <div class="total">
+            <span>Scor total</span>
+            <strong id="total-score">0</strong>
+          </div>
+          <h2 id="menu-title" class="section-title">Alege nivelul</h2>
+          <div id="levels" class="levels"></div>
+
+          <details class="controls">
+            <summary>Comenzi</summary>
+            <ul>
+              <li><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> sau <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> — mișcare</li>
+              <li><kbd>Space</kbd> — foc (ține apăsat)</li>
+              <li><b class="pu pu-triple">III</b> triplează gloanțele (1 → 3 → 9) · <b class="pu pu-life">+</b> viață · <b class="pu pu-single">1</b> roșu: te întoarce la un glonț, evită-l!</li>
+              <li><kbd>P</kbd> / <kbd>Esc</kbd> — pauză · <kbd>M</kbd> — sunet</li>
+              <li>Pe telefon: trage cu degetul, nava trage automat</li>
+              <li>Fiecare navă care trece de tine costă 50 de puncte</li>
+            </ul>
+          </details>
+        </div>
+
+        <aside class="card leaderboard" aria-labelledby="lb-title">
+          <h2 id="lb-title" class="section-title">Clasament</h2>
+          <ol id="leaderboard"></ol>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Joc -->
+    <section id="screen-game" class="screen screen-game" aria-label="Joc">
+      <div class="stage">
+        <canvas id="canvas" aria-label="Zona de joc"></canvas>
+        <div class="stage-buttons">
+          <button id="btn-pause" class="icon-btn" type="button" aria-label="Pauză">❚❚</button>
+          <button id="btn-mute" class="icon-btn" type="button" aria-label="Sunet">♪</button>
+        </div>
+
+        <div id="overlay-pause" class="overlay" hidden>
+          <div class="card overlay-card">
+            <h2>Pauză</h2>
+            <button id="btn-resume" class="btn btn-primary" type="button">Continuă</button>
+            <button id="btn-quit" class="btn btn-ghost" type="button">Abandonează nivelul</button>
+          </div>
+        </div>
+
+        <div id="overlay-result" class="overlay" hidden>
+          <div class="card overlay-card">
+            <h2 id="result-title"></h2>
+            <dl class="result-stats">
+              <div><dt>Scor</dt><dd id="result-score"></dd></div>
+              <div><dt>Nave distruse</dt><dd id="result-kills"></dd></div>
+              <div><dt>Record nivel</dt><dd id="result-best"></dd></div>
+            </dl>
+            <p id="result-save" class="save-status"></p>
+            <button id="btn-next" class="btn btn-primary" type="button">Nivelul următor</button>
+            <button id="btn-retry" class="btn" type="button">Joacă din nou</button>
+            <button id="btn-menu" class="btn btn-ghost" type="button">Meniu</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

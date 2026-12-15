@@ -1,0 +1,43 @@
+rules_version = '2';
+
+// Un document per jucător: players/{uid}
+// { username, unlockedLevel, totalScore, levels: { "1": { bestScore, completed, plays }, ... }, createdAt, updatedAt }
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function validLevels(levels) {
+      return levels is map && levels.keys().hasOnly(['1', '2', '3']);
+    }
+
+    function validPlayer(d) {
+      return d.keys().hasOnly(['username', 'unlockedLevel', 'totalScore', 'levels', 'createdAt', 'updatedAt'])
+        && d.username is string && d.username.matches('^[a-zA-Z0-9_.-]{3,20}$')
+        && d.unlockedLevel is int && d.unlockedLevel >= 1 && d.unlockedLevel <= 3
+        && d.totalScore is int && d.totalScore >= 0 && d.totalScore <= 300000
+        && validLevels(d.levels);
+    }
+
+    match /players/{uid} {
+      // Clasamentul are nevoie să citească scorurile celorlalți jucători (doar nume + scor, fără email).
+      allow read: if signedIn();
+
+      allow create: if signedIn() && request.auth.uid == uid
+        && validPlayer(request.resource.data)
+        && request.resource.data.unlockedLevel == 1
+        && request.resource.data.totalScore == 0;
+
+      // Numele nu se schimbă, iar nivelurile se deblochează câte unul.
+      allow update: if signedIn() && request.auth.uid == uid
+        && validPlayer(request.resource.data)
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.unlockedLevel >= resource.data.unlockedLevel
+        && request.resource.data.unlockedLevel <= resource.data.unlockedLevel + 1;
+
+      allow delete: if false;
+    }
+  }
+}

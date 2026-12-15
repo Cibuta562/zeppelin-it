@@ -1,0 +1,14 @@
+{
+  "name": "zeppelin-it",
+  "version": "1.0.0",
+  "description": "Space shooter 2D cu conturi de utilizator și progres salvat în SQLite",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/index.js",
+    "dev": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning --watch server/index.js"
+  }
+}
