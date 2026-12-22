@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LEVELS } from '../public/js/levels.js';
+import { LEVELS, unlockedFrom } from '../public/js/levels.js';
 import { UPGRADES, upgradeLevel } from '../public/js/upgrades.js';
 
 export const LEVEL_COUNT = LEVELS.length;
@@ -117,19 +117,20 @@ export const purgeExpiredSessions = () => q.purgeSessions.run(Date.now());
 export function getProgress(userId) {
   const row = q.progress.get(userId);
   const scores = q.levelScores.all(userId);
+  const unlockedLevel = unlockedFrom(row?.unlocked_level ?? 1, (n) => scores.find((r) => r.level === n)?.completed);
   const levels = [];
   for (let level = 1; level <= LEVEL_COUNT; level++) {
     const s = scores.find((r) => r.level === level);
     levels.push({
       level,
-      unlocked: level <= (row?.unlocked_level ?? 1),
+      unlocked: level <= unlockedLevel,
       bestScore: s?.best_score ?? 0,
       completed: Boolean(s?.completed),
       plays: s?.plays ?? 0,
     });
   }
   return {
-    unlockedLevel: row?.unlocked_level ?? 1,
+    unlockedLevel,
     totalScore: levels.reduce((sum, l) => sum + l.bestScore, 0),
     credits: row?.credits ?? 0,
     upgrades: parseUpgrades(row?.upgrades),

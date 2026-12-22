@@ -1,7 +1,7 @@
 // Stratul de date: aceeași interfață pentru serverul local (SQLite) și pentru Firebase.
 // Ambele întorc progresul în forma
 // { unlockedLevel, totalScore, credits, upgrades: { id: nivel }, levels: [{ level, unlocked, bestScore, completed, plays }] }.
-import { LEVELS } from './levels.js';
+import { LEVELS, unlockedFrom } from './levels.js';
 import { UPGRADES, upgradeLevel } from './upgrades.js';
 
 export const LEVEL_COUNT = LEVELS.length;
@@ -102,18 +102,19 @@ const creditsOf = (data) => data.credits ?? data.totalScore ?? 0;
 const upgradesOf = (data) => Object.fromEntries(UPGRADES.map((u) => [u.id, upgradeLevel(data.upgrades, u.id)]));
 
 function toProgress(data) {
+  const unlockedLevel = unlockedFrom(data.unlockedLevel, (n) => data.levels?.[n]?.completed);
   const levels = [];
   for (let level = 1; level <= LEVEL_COUNT; level++) {
     const l = data.levels?.[level] ?? {};
     levels.push({
       level,
-      unlocked: level <= data.unlockedLevel,
+      unlocked: level <= unlockedLevel,
       bestScore: l.bestScore ?? 0,
       completed: Boolean(l.completed),
       plays: l.plays ?? 0,
     });
   }
-  return { unlockedLevel: data.unlockedLevel, totalScore: data.totalScore, credits: creditsOf(data), upgrades: upgradesOf(data), levels };
+  return { unlockedLevel, totalScore: data.totalScore, credits: creditsOf(data), upgrades: upgradesOf(data), levels };
 }
 
 const FIREBASE_ERRORS = {
@@ -206,7 +207,7 @@ async function createFirebaseBackend(firebaseConfig) {
           const snap = await tx.get(ref);
           if (!snap.exists()) throw new BackendError('Profilul jucătorului lipsește.');
           const d = snap.data();
-          if (level > d.unlockedLevel) throw new BackendError('Nivelul nu e deblocat încă.');
+          if (level > unlockedFrom(d.unlockedLevel, (n) => d.levels?.[n]?.completed)) throw new BackendError('Nivelul nu e deblocat încă.');
 
           const prev = d.levels?.[level] ?? { bestScore: 0, completed: false, plays: 0 };
           const levels = {
@@ -218,7 +219,8 @@ async function createFirebaseBackend(firebaseConfig) {
             },
           };
           const totalScore = Object.values(levels).reduce((sum, l) => sum + l.bestScore, 0);
-          const unlockedLevel = completed ? Math.max(d.unlockedLevel, Math.min(level + 1, LEVEL_COUNT)) : d.unlockedLevel;
+          // Regulile Firestore acceptă cel mult +1 per scriere; ce rămâne în urmă se recalculează la citire.
+          const unlockedLevel = Math.min(unlockedFrom(d.unlockedLevel, (n) => levels[n]?.completed), d.unlockedLevel + 1);
           const credits = creditsOf(d) + score;
           const next = { ...d, levels, totalScore, unlockedLevel, credits, upgrades: upgradesOf(d), updatedAt: fs.serverTimestamp() };
           tx.set(ref, next);

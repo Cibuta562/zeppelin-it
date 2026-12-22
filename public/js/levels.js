@@ -101,3 +101,11 @@ export const LEVELS = [
     boss: 'dreadnought',
   },
 ];
+
+// Ultimul nivel deblocat, calculat și din nivelurile terminate: cine a terminat ultimul nivel
+// înainte să apară altele noi primește următorul nivel deblocat, deși valoarea salvată e mai mică.
+export function unlockedFrom(stored, isCompleted) {
+  let unlocked = Math.max(1, Math.min(stored, LEVELS.length));
+  while (unlocked < LEVELS.length && isCompleted(unlocked)) unlocked++;
+  return unlocked;
+}
