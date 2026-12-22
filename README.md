@@ -16,6 +16,11 @@ Te autentifici cu utilizator și parolă, iar progresul (niveluri deblocate, rec
 
 Nivelurile se deblochează pe rând. Navele care trec de tine nu costă puncte, iar la final primești 500 de puncte pentru fiecare viață rămasă.
 
+### Mod infinit
+
+Disponibil din meniu de la început. Vin valuri de câte 20 de nave, tot mai dese și mai rapide, până pierzi toate viețile. Valul *n* aduce inamicii nivelului *n*, iar de la valul 6 vine toată flota. La fiecare al 5-lea val apare un boss (Nava-amiral și Dreadnought, pe rând), care de la valul 10 are tot mai multă viață.
+Scorul devine credite pentru Hangar, cel mult 100.000 pe rundă. Recordul și valul maxim se salvează separat și nu intră în clasament. Configurația e în `ENDLESS` și `endlessWave()` din `public/js/levels.js`.
+
 ### Hangar (upgrade-uri)
 
 Fiecare punct câștigat într-un nivel devine un credit. Din meniu, la **Hangar**, cumperi upgrade-uri pentru navă: Tun rapid, Motoare, Blindaj (vieți la start), Scut energetic (absoarbe lovituri), Proiectile grele (damage) și Amplificator (durata focului multiplicat).

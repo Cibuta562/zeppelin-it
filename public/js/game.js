@@ -1,4 +1,4 @@
-import { ENEMY_TYPES, BOSSES, LEVELS } from './levels.js';
+import { ENEMY_TYPES, BOSSES, LEVELS, ENDLESS, endlessWave } from './levels.js';
 import { shipStats } from './upgrades.js';
 
 // Lumea jocului are lățime fixă; canvas-ul se scalează pe ecran.
@@ -71,7 +71,8 @@ export class Game {
   // ── Ciclu de viață ─────────────────────────────────────────────────────────
 
   start(levelId, upgrades = {}) {
-    this.level = LEVELS.find((l) => l.id === levelId);
+    this.endless = levelId === ENDLESS.id;
+    this.level = this.endless ? null : LEVELS.find((l) => l.id === levelId);
     this.stats = shipStats(upgrades);
     this.speedMul = 1 + (levelId - 1) * 0.08;
     const { lives, shield } = this.stats;
@@ -84,6 +85,7 @@ export class Game {
     this.texts = [];
     this.score = 0;
     this.kills = 0;
+    this.waveKills = 0; // nave distruse în valul curent; la nivelurile normale e egal cu kills
     this.escaped = 0;
     this.time = 0;
     this.spawnTimer = 0.6;
@@ -98,11 +100,27 @@ export class Game {
     this.paused = false;
     this.keys.clear();
     this.fireHeld = false;
-    this.showBanner(`NIVELUL ${levelId}`, this.level.name, 2.4);
+    if (this.endless) {
+      this.startWave(1);
+      this.showBanner('MOD INFINIT', 'Valul 1', 2.4);
+    } else {
+      this.showBanner(`NIVELUL ${levelId}`, this.level.name, 2.4);
+    }
 
     cancelAnimationFrame(this.raf);
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
+  }
+
+  // În modul infinit, this.level descrie valul curent (goal, mix, spawn, boss), ca restul motorului să rămână la fel.
+  startWave(wave) {
+    this.wave = wave;
+    this.waveKills = 0;
+    this.boss = null;
+    this.level = { ...ENDLESS, ...endlessWave(wave) };
+    this.speedMul = this.level.speedMul;
+    this.spawnTimer = 1;
+    if (wave > 1) this.showBanner(`VALUL ${wave}`, this.level.boss ? 'Boss la final!' : '', 1.8);
   }
 
   destroy() {
@@ -282,10 +300,10 @@ export class Game {
   }
 
   updateSpawning(dt) {
-    if (this.kills >= this.level.goal || this.boss) return;
+    if (this.waveKills >= this.level.goal || this.boss) return;
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0) return;
-    const progress = this.kills / this.level.goal;
+    const progress = this.waveKills / this.level.goal;
     this.spawnTimer = this.level.spawnEvery + (this.level.spawnMin - this.level.spawnEvery) * progress;
     this.spawnEnemy(pickWeighted(this.level.mix));
   }
@@ -375,7 +393,8 @@ export class Game {
 
   spawnBoss() {
     const config = BOSSES[this.level.boss];
-    this.boss = { ...config, maxHp: config.hp, x: W / 2, y: -100, r: config.radius, t: 0, fireTimer: 2.2, pattern: 0, minionTimer: 4, hit: 0, entering: true };
+    const hp = Math.round(config.hp * (this.level.bossHpMul ?? 1));
+    this.boss = { ...config, hp, maxHp: hp, x: W / 2, y: -100, r: config.radius, t: 0, fireTimer: 2.2, pattern: 0, minionTimer: 4, hit: 0, entering: true };
     this.showBanner('ATENȚIE!', `${config.name} se apropie`, 2.4);
     this.sfx.play('warning');
   }
@@ -507,6 +526,7 @@ export class Game {
     this.sfx.play('boom');
     if (!scored) return;
     this.kills++;
+    this.waveKills++;
     this.score += e.points;
     this.floatText(e.x, e.y, `+${e.points}`, e.color);
     if (e.splitsInto) {
@@ -593,10 +613,12 @@ export class Game {
       }
       return;
     }
-    if (this.state !== 'playing' || this.kills < this.level.goal || this.enemies.length) return;
-    if (!this.level.boss) return this.finish(true);
+    if (this.state !== 'playing' || this.waveKills < this.level.goal || this.enemies.length) return;
+    // Modul infinit nu se termină cu victorie: după fiecare val (și boss) urmează altul.
+    const done = () => (this.endless ? this.startWave(this.wave + 1) : this.finish(true));
+    if (!this.level.boss) return done();
     if (!this.boss) return this.spawnBoss();
-    if (this.boss.dead && this.particles.length < 40) this.finish(true);
+    if (this.boss.dead && this.particles.length < 40) done();
   }
 
   finish(completed) {
@@ -605,12 +627,12 @@ export class Game {
     this.ended = false;
     const bonus = completed ? this.player.lives * LIFE_BONUS : 0;
     this.score += bonus;
-    this.result = { level: this.level.id, completed, score: this.score, bonus, kills: this.kills, escaped: this.escaped };
+    this.result = { level: this.level.id, endless: this.endless, wave: this.wave, completed, score: this.score, bonus, kills: this.kills, escaped: this.escaped };
     if (completed) {
       this.showBanner('NIVEL COMPLET!', bonus ? `Bonus vieți: +${fmt(bonus)}` : '', 3);
       this.sfx.play('win');
     } else {
-      this.showBanner('NAVA DISTRUSĂ', '', 3);
+      this.showBanner('NAVA DISTRUSĂ', this.endless ? `Ai rezistat până la valul ${this.wave}` : '', 3);
       setTimeout(() => this.sfx.play('lose'), 400);
     }
   }
@@ -1017,10 +1039,10 @@ export class Game {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#7f8fb8';
     ctx.font = '600 10px "Orbitron", sans-serif';
-    ctx.fillText(`NIVELUL ${this.level.id}`, W / 2, 16);
+    ctx.fillText(this.endless ? `INFINIT · VALUL ${this.wave}` : `NIVELUL ${this.level.id}`, W / 2, 16);
     ctx.fillStyle = '#cfd8ff';
     ctx.font = '600 12px "Orbitron", sans-serif';
-    const target = this.boss ? this.boss.name.toUpperCase() : `${Math.min(this.kills, this.level.goal)} / ${this.level.goal}`;
+    const target = this.boss ? this.boss.name.toUpperCase() : `${Math.min(this.waveKills, this.level.goal)} / ${this.level.goal}`;
     ctx.fillText(target, W / 2, 34);
 
     for (let i = 0; i < p.lives; i++) {
@@ -1036,7 +1058,7 @@ export class Game {
     }
 
     // Bara de progres: nave distruse sau viața navei-amiral.
-    const ratio = this.boss ? Math.max(0, this.boss.hp) / this.boss.maxHp : Math.min(1, this.kills / this.level.goal);
+    const ratio = this.boss ? Math.max(0, this.boss.hp) / this.boss.maxHp : Math.min(1, this.waveKills / this.level.goal);
     ctx.fillStyle = 'rgba(255,255,255,0.08)';
     ctx.fillRect(0, 50, W, 4);
     ctx.fillStyle = this.boss ? this.boss.color : '#00e5ff';

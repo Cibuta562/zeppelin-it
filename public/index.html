@@ -75,6 +75,18 @@
           <h2 id="menu-title" class="section-title">Alege nivelul</h2>
           <div id="levels" class="levels"></div>
 
+          <section class="endless" aria-labelledby="endless-title">
+            <h2 id="endless-title" class="section-title">Mod infinit</h2>
+            <button id="endless" type="button" class="level level-endless">
+              <span class="level-num" aria-hidden="true">∞</span>
+              <span class="level-info">
+                <strong>Valuri fără sfârșit</strong>
+                <small id="endless-intro"></small>
+              </span>
+              <span id="endless-meta" class="level-meta"></span>
+            </button>
+          </section>
+
           <section class="hangar" aria-labelledby="hangar-title">
             <div class="hangar-head">
               <h2 id="hangar-title" class="section-title">Hangar</h2>
@@ -147,7 +159,7 @@
             <dl class="result-stats">
               <div><dt>Scor</dt><dd id="result-score"></dd></div>
               <div><dt>Nave distruse</dt><dd id="result-kills"></dd></div>
-              <div><dt>Record nivel</dt><dd id="result-best"></dd></div>
+              <div><dt id="result-best-label">Record nivel</dt><dd id="result-best"></dd></div>
               <div><dt>Credite câștigate</dt><dd id="result-credits"></dd></div>
             </dl>
             <p id="result-save" class="save-status"></p>

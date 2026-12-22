@@ -1,6 +1,6 @@
-import { createBackend, BackendError } from './backend.js';
+import { createBackend, BackendError, MAX_SCORE_PER_LEVEL } from './backend.js';
 import { Game } from './game.js';
-import { LEVELS } from './levels.js';
+import { LEVELS, ENDLESS } from './levels.js';
 import { UPGRADES } from './upgrades.js';
 import { Sfx } from './audio.js';
 
@@ -109,6 +109,7 @@ function openMenu(notice = '') {
   $('menu-notice').hidden = !notice;
   $('hangar-error').hidden = true;
   renderLevels();
+  renderEndless();
   renderHangar();
   show('menu');
   loadLeaderboard();
@@ -140,6 +141,14 @@ function renderLevels() {
     card.addEventListener('click', () => startLevel(level.id));
     list.append(card);
   }
+}
+
+function renderEndless() {
+  const { bestScore, bestWave } = session.progress.endless;
+  $('endless-intro').textContent = ENDLESS.intro;
+  $('endless-meta').innerHTML = bestWave
+    ? `<span class="badge">Valul ${bestWave}</span><span>Record ${fmt(bestScore)}</span>`
+    : '<span class="badge">Nou</span>';
 }
 
 function renderHangar() {
@@ -244,15 +253,20 @@ function leaveGame(notice = '') {
 }
 
 async function onLevelEnd(result) {
-  const prevBest = session.progress.levels[result.level - 1].bestScore;
-  $('result-title').textContent = result.completed ? `Nivelul ${result.level} complet!` : 'Misiune eșuată';
+  const prevBest = result.endless ? session.progress.endless.bestScore : session.progress.levels[result.level - 1].bestScore;
+  $('result-title').textContent = result.endless
+    ? `Ai ajuns la valul ${result.wave}`
+    : result.completed
+      ? `Nivelul ${result.level} complet!`
+      : 'Misiune eșuată';
   $('result-score').textContent = fmt(result.score);
   $('result-kills').textContent = String(result.kills);
+  $('result-best-label').textContent = result.endless ? 'Record infinit' : 'Record nivel';
   $('result-best').textContent = fmt(Math.max(prevBest, result.score));
-  $('result-credits').textContent = `+${fmt(result.score)}`;
+  $('result-credits').textContent = `+${fmt(Math.min(result.score, MAX_SCORE_PER_LEVEL))}`;
   const isLast = result.level === LEVELS.length;
   $('btn-next').hidden = !result.completed || isLast;
-  $('btn-retry').textContent = result.completed ? 'Joacă din nou' : 'Încearcă din nou';
+  $('btn-retry').textContent = result.completed || result.endless ? 'Joacă din nou' : 'Încearcă din nou';
   $('overlay-result').hidden = false;
   if (result.completed && isLast) $('result-title').textContent = 'Ai învins Dreadnought-ul!';
 
@@ -261,7 +275,9 @@ async function onLevelEnd(result) {
   status.textContent = 'Se salvează progresul…';
   $('btn-next').disabled = true;
   try {
-    session.progress = await backend.saveResult(result.level, result.score, result.completed);
+    session.progress = result.endless
+      ? await backend.saveEndless(result.score, result.wave)
+      : await backend.saveResult(result.level, result.score, result.completed);
     status.textContent = result.score > prevBest ? 'Record nou salvat!' : 'Progres salvat.';
     status.classList.add('is-ok');
   } catch (err) {
@@ -292,6 +308,7 @@ function bindUi() {
   $('btn-next').addEventListener('click', () => startLevel(currentLevel + 1));
   $('btn-retry').addEventListener('click', () => startLevel(currentLevel));
   $('btn-menu').addEventListener('click', () => leaveGame());
+  $('endless').addEventListener('click', () => startLevel(ENDLESS.id));
 
   for (const seg of document.querySelectorAll('[data-fire-mode]')) seg.addEventListener('click', () => setFireMode(seg.dataset.fireMode));
   setFireMode(fireMode === 'manual' ? 'manual' : 'auto');

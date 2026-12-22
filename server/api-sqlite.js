@@ -2,7 +2,9 @@ import * as db from './db.js';
 import * as auth from './auth.js';
 
 const MAX_BODY = 4 * 1024;
-const MAX_SCORE_PER_LEVEL = 100_000;
+const MAX_SCORE_PER_LEVEL = 100_000; // și plafonul de credite câștigate într-o rundă
+const MAX_ENDLESS_SCORE = 1_000_000;
+const MAX_ENDLESS_WAVE = 1000;
 
 async function readJson(req) {
   let size = 0;
@@ -84,6 +86,17 @@ const routes = {
     if (!Number.isInteger(score) || score < 0 || score > MAX_SCORE_PER_LEVEL) return send(res, 400, { error: 'Scor invalid.' });
 
     db.saveLevelResult(user.id, level, score, completed === true);
+    send(res, 200, { progress: db.getProgress(user.id) });
+  },
+
+  async 'POST /api/endless'(req, res, send) {
+    const user = auth.sessionUser(req);
+    if (!user) return send(res, 401, { error: 'Nu ești autentificat.' });
+    const { score, wave } = await readJson(req);
+    if (!Number.isInteger(score) || score < 0 || score > MAX_ENDLESS_SCORE) return send(res, 400, { error: 'Scor invalid.' });
+    if (!Number.isInteger(wave) || wave < 1 || wave > MAX_ENDLESS_WAVE) return send(res, 400, { error: 'Val invalid.' });
+
+    db.saveEndlessResult(user.id, score, wave, Math.min(score, MAX_SCORE_PER_LEVEL));
     send(res, 200, { progress: db.getProgress(user.id) });
   },
 

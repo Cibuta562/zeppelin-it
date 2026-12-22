@@ -62,6 +62,14 @@ if (!progressColumns.includes('credits')) {
 if (!progressColumns.includes('upgrades')) {
   db.exec(`ALTER TABLE progress ADD COLUMN upgrades TEXT NOT NULL DEFAULT '{}'`);
 }
+// Modul infinit: recordul nu intră în clasament, deci stă lângă progres, nu în level_scores.
+if (!progressColumns.includes('endless_best')) {
+  db.exec(`
+    ALTER TABLE progress ADD COLUMN endless_best INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE progress ADD COLUMN endless_wave INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE progress ADD COLUMN endless_plays INTEGER NOT NULL DEFAULT 0;
+  `);
+}
 
 const q = {
   insertUser: db.prepare('INSERT INTO users (username, password_hash, salt) VALUES (?, ?, ?)'),
@@ -73,7 +81,7 @@ const q = {
     WHERE s.token_hash = ? AND s.expires_at > ?`),
   deleteSession: db.prepare('DELETE FROM sessions WHERE token_hash = ?'),
   purgeSessions: db.prepare('DELETE FROM sessions WHERE expires_at <= ?'),
-  progress: db.prepare('SELECT unlocked_level, credits, upgrades FROM progress WHERE user_id = ?'),
+  progress: db.prepare('SELECT unlocked_level, credits, upgrades, endless_best, endless_wave, endless_plays FROM progress WHERE user_id = ?'),
   levelScores: db.prepare('SELECT level, best_score, completed, plays FROM level_scores WHERE user_id = ? ORDER BY level'),
   upsertScore: db.prepare(`
     INSERT INTO level_scores (user_id, level, best_score, completed, plays) VALUES (?, ?, ?, ?, 1)
@@ -84,6 +92,14 @@ const q = {
       updated_at = datetime('now')`),
   unlock: db.prepare(`
     UPDATE progress SET unlocked_level = MAX(unlocked_level, ?), updated_at = datetime('now')
+    WHERE user_id = ?`),
+  saveEndless: db.prepare(`
+    UPDATE progress SET
+      endless_best  = MAX(endless_best, ?),
+      endless_wave  = MAX(endless_wave, ?),
+      endless_plays = endless_plays + 1,
+      credits       = credits + ?,
+      updated_at    = datetime('now')
     WHERE user_id = ?`),
   addCredits: db.prepare(`UPDATE progress SET credits = credits + ?, updated_at = datetime('now') WHERE user_id = ?`),
   setUpgrades: db.prepare(`
@@ -134,6 +150,7 @@ export function getProgress(userId) {
     totalScore: levels.reduce((sum, l) => sum + l.bestScore, 0),
     credits: row?.credits ?? 0,
     upgrades: parseUpgrades(row?.upgrades),
+    endless: { bestScore: row?.endless_best ?? 0, bestWave: row?.endless_wave ?? 0, plays: row?.endless_plays ?? 0 },
     levels,
   };
 }
@@ -158,6 +175,8 @@ export function saveLevelResult(userId, level, score, completed) {
     throw err;
   }
 }
+
+export const saveEndlessResult = (userId, score, wave, credits) => q.saveEndless.run(score, wave, credits, userId);
 
 // Cumpără nivelul următor al unui upgrade. Întoarce un mesaj de eroare sau null.
 export function buyUpgrade(userId, id) {

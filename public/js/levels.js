@@ -109,3 +109,28 @@ export function unlockedFrom(stored, isCompleted) {
   while (unlocked < LEVELS.length && isCompleted(unlocked)) unlocked++;
   return unlocked;
 }
+
+// Modul infinit: valuri de câte waveGoal nave, tot mai dese și mai rapide, până pierzi toate viețile.
+// Valul n folosește inamicii nivelului n (de la valul 6, toată flota); la fiecare al bossEvery-lea val apare un boss.
+export const ENDLESS = {
+  id: 'infinit',
+  name: 'Mod infinit',
+  intro: 'Valuri fără sfârșit, tot mai grele, cu un boss la fiecare al 5-lea val. Scorul devine credite.',
+  waveGoal: 20,
+  bossEvery: 5,
+  background: ['#03060d', '#0e1838'],
+};
+
+export function endlessWave(wave) {
+  const bossCount = wave / ENDLESS.bossEvery;
+  return {
+    goal: ENDLESS.waveGoal,
+    mix: LEVELS[Math.min(wave, LEVELS.length) - 1].mix,
+    spawnEvery: Math.max(0.4, 1 - (wave - 1) * 0.06),
+    spawnMin: Math.max(0.28, 0.65 - (wave - 1) * 0.04),
+    speedMul: Math.min(1.9, 1 + (wave - 1) * 0.07),
+    // Boss-ii alternează, iar de la valul 10 au tot mai multă viață.
+    boss: Number.isInteger(bossCount) ? (bossCount % 2 ? 'flagship' : 'dreadnought') : null,
+    bossHpMul: 1 + Math.floor(wave / 10) * 0.5,
+  };
+}

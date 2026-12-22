@@ -1,11 +1,13 @@
 // Stratul de date: aceeași interfață pentru serverul local (SQLite) și pentru Firebase.
 // Ambele întorc progresul în forma
-// { unlockedLevel, totalScore, credits, upgrades: { id: nivel }, levels: [{ level, unlocked, bestScore, completed, plays }] }.
+// { unlockedLevel, totalScore, credits, upgrades: { id: nivel }, endless: { bestScore, bestWave, plays },
+//   levels: [{ level, unlocked, bestScore, completed, plays }] }.
 import { LEVELS, unlockedFrom } from './levels.js';
 import { UPGRADES, upgradeLevel } from './upgrades.js';
 
 export const LEVEL_COUNT = LEVELS.length;
-const MAX_SCORE_PER_LEVEL = 100_000;
+export const MAX_SCORE_PER_LEVEL = 100_000; // și plafonul de credite câștigate într-o rundă
+const MAX_ENDLESS_SCORE = 1_000_000;
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/13.5.1';
 const USERNAME_RE = /^[a-zA-Z0-9_.-]{3,20}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -82,6 +84,10 @@ function createLocalBackend() {
     async saveResult(level, score, completed) {
       return (await call('POST', '/api/progress', { level, score, completed })).progress;
     },
+    async saveEndless(score, wave) {
+      score = Math.max(0, Math.min(MAX_ENDLESS_SCORE, Math.floor(score)));
+      return (await call('POST', '/api/endless', { score, wave })).progress;
+    },
     async buyUpgrade(id) {
       return (await call('POST', '/api/upgrade', { id })).progress;
     },
@@ -114,7 +120,8 @@ function toProgress(data) {
       plays: l.plays ?? 0,
     });
   }
-  return { unlockedLevel, totalScore: data.totalScore, credits: creditsOf(data), upgrades: upgradesOf(data), levels };
+  const endless = { bestScore: data.endless?.bestScore ?? 0, bestWave: data.endless?.bestWave ?? 0, plays: data.endless?.plays ?? 0 };
+  return { unlockedLevel, totalScore: data.totalScore, credits: creditsOf(data), upgrades: upgradesOf(data), endless, levels };
 }
 
 const FIREBASE_ERRORS = {
@@ -223,6 +230,28 @@ async function createFirebaseBackend(firebaseConfig) {
           const unlockedLevel = Math.min(unlockedFrom(d.unlockedLevel, (n) => levels[n]?.completed), d.unlockedLevel + 1);
           const credits = creditsOf(d) + score;
           const next = { ...d, levels, totalScore, unlockedLevel, credits, upgrades: upgradesOf(d), updatedAt: fs.serverTimestamp() };
+          tx.set(ref, next);
+          return next;
+        });
+        return toProgress(data);
+      } catch (err) {
+        throw err instanceof BackendError ? err : firebaseError(err);
+      }
+    },
+    async saveEndless(score, wave) {
+      const uid = auth.currentUser?.uid;
+      if (!uid) throw new BackendError('Nu ești autentificat.');
+      score = Math.max(0, Math.min(MAX_ENDLESS_SCORE, Math.floor(score)));
+      try {
+        const data = await fs.runTransaction(db, async (tx) => {
+          const ref = playerRef(uid);
+          const snap = await tx.get(ref);
+          if (!snap.exists()) throw new BackendError('Profilul jucătorului lipsește.');
+          const d = snap.data();
+          const prev = d.endless ?? { bestScore: 0, bestWave: 0, plays: 0 };
+          const endless = { bestScore: Math.max(prev.bestScore, score), bestWave: Math.max(prev.bestWave, wave), plays: prev.plays + 1 };
+          const credits = creditsOf(d) + Math.min(score, MAX_SCORE_PER_LEVEL);
+          const next = { ...d, endless, credits, upgrades: upgradesOf(d), updatedAt: fs.serverTimestamp() };
           tx.set(ref, next);
           return next;
         });

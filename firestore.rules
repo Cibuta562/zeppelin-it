@@ -2,7 +2,7 @@ rules_version = '2';
 
 // Un document per jucător: players/{uid}
 // { username, unlockedLevel, totalScore, credits, upgrades: { fireRate, speed, ... },
-//   levels: { "1": { bestScore, completed, plays }, ... }, createdAt, updatedAt }
+//   levels: { "1": { bestScore, completed, plays }, ... }, endless: { bestScore, bestWave, plays }, createdAt, updatedAt }
 // Limitele de aici trebuie ținute în pas cu public/js/levels.js (6 niveluri) și public/js/upgrades.js.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -26,14 +26,23 @@ service cloud.firestore {
         && upgradeIn(u, 'shield', 3) && upgradeIn(u, 'damage', 2) && upgradeIn(u, 'powerTime', 2);
     }
 
+    // Modul infinit: recordul (maxim 1.000.000) și valul atins. Nu intră în totalScore / clasament.
+    function validEndless(e) {
+      return e is map && e.keys().hasOnly(['bestScore', 'bestWave', 'plays'])
+        && e.get('bestScore', 0) is int && e.get('bestScore', 0) >= 0 && e.get('bestScore', 0) <= 1000000
+        && e.get('bestWave', 0) is int && e.get('bestWave', 0) >= 0 && e.get('bestWave', 0) <= 1000
+        && e.get('plays', 0) is int && e.get('plays', 0) >= 0;
+    }
+
     function validPlayer(d) {
-      return d.keys().hasOnly(['username', 'unlockedLevel', 'totalScore', 'credits', 'upgrades', 'levels', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['username', 'unlockedLevel', 'totalScore', 'credits', 'upgrades', 'levels', 'endless', 'createdAt', 'updatedAt'])
         && d.username is string && d.username.matches('^[a-zA-Z0-9_.-]{3,20}$')
         && d.unlockedLevel is int && d.unlockedLevel >= 1 && d.unlockedLevel <= 6
         && d.totalScore is int && d.totalScore >= 0 && d.totalScore <= 600000
         && d.get('credits', 0) is int && d.get('credits', 0) >= 0
         && validUpgrades(d.get('upgrades', {}))
-        && validLevels(d.levels);
+        && validLevels(d.levels)
+        && validEndless(d.get('endless', {}));
     }
 
     // Un upgrade nu scade și crește cu cel mult un nivel per scriere.

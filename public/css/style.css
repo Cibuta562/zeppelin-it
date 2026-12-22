@@ -402,6 +402,20 @@ input:focus {
   color: var(--ok);
 }
 
+.endless {
+  margin-top: 28px;
+}
+
+.level-endless .level-num {
+  background: rgba(255, 214, 10, 0.12);
+  color: var(--warn);
+}
+
+.level-endless .badge {
+  background: rgba(255, 214, 10, 0.14);
+  color: var(--warn);
+}
+
 .badge-lock {
   background: rgba(255, 255, 255, 0.08);
   color: var(--muted);
