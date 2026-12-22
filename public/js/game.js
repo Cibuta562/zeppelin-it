@@ -1,9 +1,12 @@
 import { ENEMY_TYPES, BOSSES, LEVELS } from './levels.js';
 import { shipStats } from './upgrades.js';
 
-// Lumea jocului are dimensiuni fixe; canvas-ul se scalează pe ecran.
+// Lumea jocului are lățime fixă; canvas-ul se scalează pe ecran.
+// Înălțimea e 720 pe ecrane late și crește pe telefoane (până la MAX_H), ca jocul să umple ecranul.
 export const W = 480;
-export const H = 720;
+const MIN_H = 720;
+const MAX_H = 1104; // 2.3 × W, la fel ca max-height din .stage
+let H = MIN_H;
 
 // Viteza, cadența, viețile, scutul, damage-ul și durata power-up-ului vin din upgrade-uri (upgrades.js).
 const BULLET_SPEED = 620;
@@ -36,6 +39,8 @@ export class Game {
     this.onError = onError;
     this.keys = new Set();
     this.pointer = null;
+    this.autoFire = true; // false: pe touch, nava trage doar cât e apăsat butonul de foc
+    this.fireHeld = false;
     this.raf = 0;
     this.stars = Array.from({ length: 110 }, (_, i) => ({
       x: Math.random() * W,
@@ -92,6 +97,7 @@ export class Game {
     this.crashed = false;
     this.paused = false;
     this.keys.clear();
+    this.fireHeld = false;
     this.showBanner(`NIVELUL ${levelId}`, this.level.name, 2.4);
 
     cancelAnimationFrame(this.raf);
@@ -114,16 +120,25 @@ export class Game {
     this.paused = paused;
     this.keys.clear();
     this.pointer = null;
+    this.fireHeld = false;
     this.last = performance.now();
     this.onPauseChange?.(paused);
   }
 
   resize() {
     const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = Math.max(1, Math.round(rect.width * dpr));
-    this.canvas.height = Math.max(1, Math.round(rect.height * dpr));
+    this.canvas.width = Math.round(rect.width * dpr);
+    this.canvas.height = Math.round(rect.height * dpr);
     this.scale = this.canvas.width / W;
+
+    // La schimbarea înălțimii (rotire, bara browserului), nava și stelele se mută proporțional.
+    const newH = Math.round(clamp((W * rect.height) / rect.width, MIN_H, MAX_H));
+    if (newH === H) return;
+    for (const s of this.stars) s.y = (s.y / H) * newH;
+    if (this.player) this.player.y += newH - H;
+    H = newH;
   }
 
   // ── Input ──────────────────────────────────────────────────────────────────
@@ -143,20 +158,26 @@ export class Game {
   }
 
   onPointer(e) {
-    if (e.type === 'pointermove' && !this.pointer) return;
+    // Se urmărește un singur deget, ca butonul de foc să poată fi ținut apăsat cu altul.
+    if (e.type === 'pointermove' && this.pointer?.id !== e.pointerId) return;
     if (this.paused) return;
     const rect = this.canvas.getBoundingClientRect();
     // Nava stă puțin deasupra degetului, ca să rămână vizibilă pe touch.
     const offset = e.pointerType === 'touch' ? 70 : 0;
     this.pointer = {
+      id: e.pointerId,
       x: ((e.clientX - rect.left) / rect.width) * W,
       y: ((e.clientY - rect.top) / rect.height) * H - offset,
     };
     if (e.type === 'pointerdown') this.canvas.setPointerCapture?.(e.pointerId);
   }
 
-  onPointerUp() {
-    this.pointer = null;
+  onPointerUp(e) {
+    if (this.pointer?.id === e.pointerId) this.pointer = null;
+  }
+
+  setFireHeld(held) {
+    this.fireHeld = held && !this.paused;
   }
 
   // ── Bucla principală ───────────────────────────────────────────────────────
@@ -248,7 +269,7 @@ export class Game {
     if (p.triple === 0) p.shots = 1;
     p.cooldown -= dt;
 
-    const firing = this.keys.has('Space') || this.keys.has('KeyJ') || this.pointer;
+    const firing = this.keys.has('Space') || this.keys.has('KeyJ') || this.fireHeld || (this.autoFire && this.pointer);
     if (firing && p.cooldown <= 0 && this.state !== 'ending') {
       p.cooldown = this.stats.fireCooldown;
       // Gloanțele se împrăștie în evantai, 0.08 rad între ele.

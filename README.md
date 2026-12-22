@@ -25,7 +25,9 @@ Power-up-uri (cad din navele distruse):
 - **+** (verde): o viață în plus, maxim 5.
 - **1** (roșu, negativ): te readuce la un singur glonț. Apare mai des cât timp ai focul multiplicat, așa că evită-l.
 
-**Comenzi:** săgeți / WASD pentru mișcare, Space pentru foc, P / Esc pentru pauză, R pentru restart nivel, M pentru sunet. Butonul ⌂ din joc te întoarce la meniu. Pe telefon tragi cu degetul, iar nava trage automat.
+**Comenzi:** săgeți / WASD pentru mișcare, Space pentru foc, P / Esc pentru pauză, R pentru restart nivel, M pentru sunet. Butonul ⌂ din joc te întoarce la meniu. Pe telefon muți nava cu degetul, iar jocul umple tot ecranul.
+
+**Setări → Mod de tragere:** pe **Automat**, nava trage singură cât timp ții degetul pe ecran. Pe **Manual**, apare butonul **FOC** în colțul din dreapta jos și tragi doar cât îl ții apăsat. Alegerea se păstrează în browser.
 
 ## Pornire
 

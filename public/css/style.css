@@ -128,7 +128,8 @@ body {
   padding: 32px 24px 24px;
 }
 
-.tabs {
+.tabs,
+.segmented {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
@@ -138,7 +139,8 @@ body {
   background: rgba(0, 0, 0, 0.35);
 }
 
-.tab {
+.tab,
+.seg {
   padding: 10px;
   border: 0;
   border-radius: 8px;
@@ -148,7 +150,8 @@ body {
   cursor: pointer;
 }
 
-.tab.is-active {
+.tab.is-active,
+.seg[aria-checked='true'] {
   background: rgba(0, 229, 255, 0.14);
   color: var(--text);
 }
@@ -506,10 +509,13 @@ kbd {
   aspect-ratio: 2 / 3;
 }
 
+/* Telefon: ecranul e mai înalt decât 2:3, așa că scena îl umple și lumea jocului se lungește (game.js, MAX_H). */
 @media (max-aspect-ratio: 2 / 3) {
   .stage {
     width: 100vw;
-    height: auto;
+    height: 100dvh;
+    max-height: 230vw;
+    aspect-ratio: auto;
   }
 }
 
@@ -542,6 +548,56 @@ canvas {
   color: var(--text);
   font-size: 0.85rem;
   cursor: pointer;
+}
+
+.icon-btn svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon-btn .icon-sound-off,
+.icon-btn[aria-pressed='true'] .icon-sound-on {
+  display: none;
+}
+
+.icon-btn[aria-pressed='true'] .icon-sound-off {
+  display: block;
+}
+
+.fire-btn {
+  display: none;
+  position: absolute;
+  right: 18px;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  width: 84px;
+  height: 84px;
+  border: 2px solid rgba(255, 77, 109, 0.7);
+  border-radius: 50%;
+  background: rgba(255, 77, 109, 0.18);
+  color: var(--text);
+  font: 700 0.9rem var(--display);
+  letter-spacing: 0.08em;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.fire-btn.is-pressed {
+  background: rgba(255, 77, 109, 0.45);
+}
+
+/* Butonul de foc apare doar pe ecrane tactile, în modul Manual. */
+@media (pointer: coarse) {
+  .stage.is-manual .fire-btn {
+    display: grid;
+    place-items: center;
+  }
 }
 
 .overlay {
@@ -730,6 +786,29 @@ form label.field-label {
 
 .hangar {
   margin-top: 28px;
+}
+
+.settings {
+  margin-top: 28px;
+}
+
+.setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.setting .segmented {
+  flex: 0 1 240px;
+  margin: 0;
+}
+
+.seg:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .hangar-head {

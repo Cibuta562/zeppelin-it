@@ -13,6 +13,27 @@ let session = null; // { user: { username }, progress }
 let game = null;
 let currentLevel = 1;
 let authMode = 'login';
+let fireMode = readSetting('zeppelin-fire-mode', 'auto'); // 'auto' | 'manual'
+
+function readSetting(key, fallback) {
+  try {
+    return localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function setFireMode(mode) {
+  fireMode = mode;
+  try {
+    localStorage.setItem('zeppelin-fire-mode', mode);
+  } catch {}
+  for (const seg of document.querySelectorAll('[data-fire-mode]')) seg.setAttribute('aria-checked', String(seg.dataset.fireMode === mode));
+  $('fire-mode-hint').textContent =
+    mode === 'auto'
+      ? 'Pe telefon, nava trage singură cât timp ții degetul pe ecran.'
+      : 'Pe telefon, tragi doar cât ții apăsat butonul FOC din colțul de jos.';
+}
 
 function show(screen) {
   for (const el of document.querySelectorAll('.screen')) el.classList.toggle('is-active', el.id === `screen-${screen}`);
@@ -210,6 +231,8 @@ function startLevel(levelId) {
     onPauseChange: (paused) => ($('overlay-pause').hidden = !paused),
     onError: (err) => leaveGame(`Jocul a întâmpinat o eroare și te-am întors la meniu (${err.message}).`),
   });
+  game.autoFire = fireMode === 'auto';
+  $('screen-game').querySelector('.stage').classList.toggle('is-manual', fireMode === 'manual');
   game.resize();
   game.start(levelId, session.progress.upgrades);
 }
@@ -270,9 +293,26 @@ function bindUi() {
   $('btn-retry').addEventListener('click', () => startLevel(currentLevel));
   $('btn-menu').addEventListener('click', () => leaveGame());
 
+  for (const seg of document.querySelectorAll('[data-fire-mode]')) seg.addEventListener('click', () => setFireMode(seg.dataset.fireMode));
+  setFireMode(fireMode === 'manual' ? 'manual' : 'auto');
+
+  // Butonul de foc se ține apăsat; captura păstrează apăsarea chiar dacă degetul alunecă de pe el.
+  const fire = $('btn-fire');
+  const holdFire = (held) => {
+    game?.setFireHeld(held);
+    fire.classList.toggle('is-pressed', held);
+  };
+  fire.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    fire.setPointerCapture(e.pointerId);
+    holdFire(true);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) fire.addEventListener(type, () => holdFire(false));
+  fire.addEventListener('contextmenu', (e) => e.preventDefault());
+
   const renderMute = () => {
-    $('btn-mute').textContent = sfx.muted ? '✕' : '♪';
     $('btn-mute').setAttribute('aria-pressed', String(sfx.muted));
+    $('btn-mute').setAttribute('aria-label', sfx.muted ? 'Pornește sunetul' : 'Oprește sunetul');
   };
   $('btn-mute').addEventListener('click', () => {
     sfx.unlock();
