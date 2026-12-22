@@ -1,6 +1,7 @@
 import { createBackend, BackendError } from './backend.js';
 import { Game } from './game.js';
 import { LEVELS } from './levels.js';
+import { UPGRADES } from './upgrades.js';
 import { Sfx } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -28,7 +29,15 @@ function setAuthMode(mode) {
   }
   $('auth-submit').textContent = mode === 'login' ? 'Intră în joc' : 'Creează cont';
   $('auth-form').password.autocomplete = mode === 'login' ? 'current-password' : 'new-password';
+  setPasswordVisible(false);
   showAuthError('');
+}
+
+function setPasswordVisible(visible) {
+  $('password').type = visible ? 'text' : 'password';
+  const toggle = $('toggle-password');
+  toggle.setAttribute('aria-pressed', String(visible));
+  toggle.setAttribute('aria-label', visible ? 'Ascunde parola' : 'Arată parola');
 }
 
 function showAuthError(message) {
@@ -42,7 +51,7 @@ async function onAuthSubmit(e) {
   const form = e.currentTarget;
   const username = form.username.value.trim();
   const password = form.password.value;
-  if (!username || !password) return showAuthError('Completează utilizatorul și parola.');
+  if (!username || !password) return showAuthError('Completează utilizatorul (sau emailul) și parola.');
 
   const button = $('auth-submit');
   button.disabled = true;
@@ -50,6 +59,7 @@ async function onAuthSubmit(e) {
   try {
     session = authMode === 'login' ? await backend.login(username, password) : await backend.register(username, password);
     form.reset();
+    setPasswordVisible(false);
     openMenu();
   } catch (err) {
     showAuthError(err instanceof BackendError ? err.message : 'Ceva n-a mers. Încearcă din nou.');
@@ -72,9 +82,13 @@ async function logout() {
 
 // ── Meniu ────────────────────────────────────────────────────────────────────
 
-function openMenu() {
+function openMenu(notice = '') {
   $('pilot-name').textContent = session.user.username;
+  $('menu-notice').textContent = notice;
+  $('menu-notice').hidden = !notice;
+  $('hangar-error').hidden = true;
   renderLevels();
+  renderHangar();
   show('menu');
   loadLeaderboard();
 }
@@ -104,6 +118,58 @@ function renderLevels() {
       : '<span class="badge badge-lock">Blocat</span>';
     card.addEventListener('click', () => startLevel(level.id));
     list.append(card);
+  }
+}
+
+function renderHangar() {
+  const { credits, upgrades } = session.progress;
+  $('credits').textContent = fmt(credits);
+  const list = $('upgrades');
+  list.replaceChildren();
+  for (const upgrade of UPGRADES) {
+    const level = upgrades[upgrade.id] ?? 0;
+    const max = upgrade.costs.length;
+    const cost = upgrade.costs[level];
+    const card = document.createElement('article');
+    card.className = 'upgrade';
+    card.innerHTML = `
+      <div class="upgrade-head"><strong></strong><span class="pips"></span></div>
+      <p class="upgrade-desc"></p>
+      <p class="upgrade-value"></p>
+      <button type="button" class="btn upgrade-buy"></button>`;
+    card.querySelector('strong').textContent = upgrade.name;
+    card.querySelector('.upgrade-desc').textContent = upgrade.description;
+    card.querySelector('.pips').innerHTML = Array.from({ length: max }, (_, i) => `<i class="${i < level ? 'on' : ''}"></i>`).join('');
+    card.querySelector('.pips').setAttribute('aria-label', `Nivel ${level} din ${max}`);
+    const current = upgrade.format(upgrade.values[level]);
+    card.querySelector('.upgrade-value').textContent = level < max ? `${current} → ${upgrade.format(upgrade.values[level + 1])}` : current;
+    const buy = card.querySelector('.upgrade-buy');
+    if (level >= max) {
+      buy.textContent = 'Maxim';
+      buy.disabled = true;
+    } else {
+      buy.textContent = `Cumpără · ${fmt(cost)}`;
+      buy.disabled = credits < cost;
+      buy.classList.toggle('btn-primary', credits >= cost);
+      buy.addEventListener('click', () => buyUpgrade(upgrade.id, buy));
+    }
+    list.append(card);
+  }
+}
+
+async function buyUpgrade(id, button) {
+  button.disabled = true;
+  $('hangar-error').hidden = true;
+  try {
+    session.progress = await backend.buyUpgrade(id);
+    sfx.unlock();
+    sfx.play('power');
+    renderHangar();
+  } catch (err) {
+    console.error(err);
+    $('hangar-error').textContent = err.message;
+    $('hangar-error').hidden = false;
+    button.disabled = false;
   }
 }
 
@@ -138,15 +204,20 @@ function startLevel(levelId) {
   $('overlay-result').hidden = true;
   $('overlay-pause').hidden = true;
   show('game');
-  game ??= new Game($('canvas'), { sfx, onEnd: onLevelEnd, onPauseChange: (paused) => ($('overlay-pause').hidden = !paused) });
+  game ??= new Game($('canvas'), {
+    sfx,
+    onEnd: onLevelEnd,
+    onPauseChange: (paused) => ($('overlay-pause').hidden = !paused),
+    onError: (err) => leaveGame(`Jocul a întâmpinat o eroare și te-am întors la meniu (${err.message}).`),
+  });
   game.resize();
-  game.start(levelId);
+  game.start(levelId, session.progress.upgrades);
 }
 
-function leaveGame() {
+function leaveGame(notice = '') {
   game?.destroy();
   game = null;
-  openMenu();
+  openMenu(notice);
 }
 
 async function onLevelEnd(result) {
@@ -155,11 +226,12 @@ async function onLevelEnd(result) {
   $('result-score').textContent = fmt(result.score);
   $('result-kills').textContent = String(result.kills);
   $('result-best').textContent = fmt(Math.max(prevBest, result.score));
+  $('result-credits').textContent = `+${fmt(result.score)}`;
   const isLast = result.level === LEVELS.length;
   $('btn-next').hidden = !result.completed || isLast;
   $('btn-retry').textContent = result.completed ? 'Joacă din nou' : 'Încearcă din nou';
   $('overlay-result').hidden = false;
-  if (result.completed && isLast) $('result-title').textContent = 'Ai învins nava-amiral!';
+  if (result.completed && isLast) $('result-title').textContent = 'Ai învins Dreadnought-ul!';
 
   const status = $('result-save');
   status.className = 'save-status';
@@ -183,13 +255,20 @@ async function onLevelEnd(result) {
 function bindUi() {
   for (const tab of document.querySelectorAll('.tab')) tab.addEventListener('click', () => setAuthMode(tab.dataset.mode));
   $('auth-form').addEventListener('submit', onAuthSubmit);
+  $('toggle-password').addEventListener('click', () => {
+    setPasswordVisible($('password').type === 'password');
+    $('password').focus();
+  });
   $('logout').addEventListener('click', logout);
   $('btn-pause').addEventListener('click', () => game?.setPaused(true));
   $('btn-resume').addEventListener('click', () => game?.setPaused(false));
-  $('btn-quit').addEventListener('click', leaveGame);
+  $('btn-quit').addEventListener('click', () => leaveGame());
+  $('btn-home').addEventListener('click', () => leaveGame());
+  $('btn-restart').addEventListener('click', () => startLevel(currentLevel));
+  $('btn-pause-restart').addEventListener('click', () => startLevel(currentLevel));
   $('btn-next').addEventListener('click', () => startLevel(currentLevel + 1));
   $('btn-retry').addEventListener('click', () => startLevel(currentLevel));
-  $('btn-menu').addEventListener('click', leaveGame);
+  $('btn-menu').addEventListener('click', () => leaveGame());
 
   const renderMute = () => {
     $('btn-mute').textContent = sfx.muted ? '✕' : '♪';
@@ -201,6 +280,12 @@ function bindUi() {
     renderMute();
   });
   window.addEventListener('keydown', (e) => {
+    // R repornește nivelul curent: în joc, din pauză sau de pe ecranul de final.
+    if (e.code === 'KeyR' && !e.repeat && game && e.target.tagName !== 'INPUT' && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      startLevel(currentLevel);
+      return;
+    }
     if (e.code === 'KeyM' && game && e.target.tagName !== 'INPUT') {
       sfx.toggleMute();
       renderMute();

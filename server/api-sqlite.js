@@ -33,18 +33,18 @@ const routes = {
     const { username, password } = await readJson(req);
     const invalid = auth.validateCredentials(username, password);
     if (invalid) return send(res, 400, { error: invalid });
-    if (db.findUserByName(username)) return send(res, 409, { error: 'Numele de utilizator e deja folosit.' });
+    if (db.findUserByName(username)) return send(res, 409, { error: 'Există deja un cont cu acest utilizator sau email.' });
 
     const { hash, salt } = await auth.hashPassword(password);
     let id;
     try {
       id = db.createUser(username, hash, salt);
     } catch (err) {
-      if (String(err.message).includes('UNIQUE')) return send(res, 409, { error: 'Numele de utilizator e deja folosit.' });
+      if (String(err.message).includes('UNIQUE')) return send(res, 409, { error: 'Există deja un cont cu acest utilizator sau email.' });
       throw err;
     }
     startSession(req, res, { id });
-    send(res, 201, { user: { username }, progress: db.getProgress(id) });
+    send(res, 201, { user: { username: auth.displayName(username) }, progress: db.getProgress(id) });
   },
 
   async 'POST /api/login'(req, res, send) {
@@ -58,7 +58,7 @@ const routes = {
     if (!ok) return send(res, 401, { error: 'Utilizator sau parolă greșită.' });
 
     startSession(req, res, user);
-    send(res, 200, { user: { username: user.username }, progress: db.getProgress(user.id) });
+    send(res, 200, { user: { username: auth.displayName(user.username) }, progress: db.getProgress(user.id) });
   },
 
   async 'POST /api/logout'(req, res, send) {
@@ -70,7 +70,7 @@ const routes = {
   async 'GET /api/me'(req, res, send) {
     const user = auth.sessionUser(req);
     if (!user) return send(res, 401, { error: 'Nu ești autentificat.' });
-    send(res, 200, { user: { username: user.username }, progress: db.getProgress(user.id) });
+    send(res, 200, { user: { username: auth.displayName(user.username) }, progress: db.getProgress(user.id) });
   },
 
   async 'POST /api/progress'(req, res, send) {
@@ -87,9 +87,19 @@ const routes = {
     send(res, 200, { progress: db.getProgress(user.id) });
   },
 
+  async 'POST /api/upgrade'(req, res, send) {
+    const user = auth.sessionUser(req);
+    if (!user) return send(res, 401, { error: 'Nu ești autentificat.' });
+    const { id } = await readJson(req);
+    const error = db.buyUpgrade(user.id, id);
+    if (error) return send(res, 400, { error });
+    send(res, 200, { progress: db.getProgress(user.id) });
+  },
+
   async 'GET /api/leaderboard'(req, res, send) {
     if (!auth.sessionUser(req)) return send(res, 401, { error: 'Nu ești autentificat.' });
-    send(res, 200, { leaderboard: db.getLeaderboard() });
+    const leaderboard = db.getLeaderboard().map((row) => ({ ...row, username: auth.displayName(row.username) }));
+    send(res, 200, { leaderboard });
   },
 };
 

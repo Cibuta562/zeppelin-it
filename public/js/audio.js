@@ -63,6 +63,7 @@ export class Sfx {
       case 'hit': return this.tone({ type: 'sawtooth', from: 220, to: 55, duration: 0.35, gain: 0.08 });
       case 'power': return [523, 659, 784].forEach((f, i) => this.tone({ type: 'triangle', from: f, to: f, duration: 0.09, gain: 0.06, delay: i * 0.07 }));
       case 'malus': return [330, 220, 147].forEach((f, i) => this.tone({ type: 'sawtooth', from: f, to: f * 0.9, duration: 0.12, gain: 0.06, delay: i * 0.08 }));
+      case 'shield': return this.tone({ type: 'sine', from: 900, to: 300, duration: 0.25, gain: 0.08 });
       case 'warning': return [0, 0.3].forEach((delay) => this.tone({ type: 'square', from: 440, to: 220, duration: 0.25, gain: 0.05, delay }));
       case 'win': return [523, 659, 784, 1047].forEach((f, i) => this.tone({ type: 'triangle', from: f, to: f, duration: 0.15, gain: 0.07, delay: i * 0.11 }));
       case 'lose': return [392, 330, 262].forEach((f, i) => this.tone({ type: 'triangle', from: f, to: f * 0.97, duration: 0.25, gain: 0.07, delay: i * 0.2 }));

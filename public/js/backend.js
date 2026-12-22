@@ -1,16 +1,35 @@
 // Stratul de date: aceeași interfață pentru serverul local (SQLite) și pentru Firebase.
-// Ambele întorc progresul în forma { unlockedLevel, totalScore, levels: [{ level, unlocked, bestScore, completed, plays }] }.
+// Ambele întorc progresul în forma
+// { unlockedLevel, totalScore, credits, upgrades: { id: nivel }, levels: [{ level, unlocked, bestScore, completed, plays }] }.
+import { LEVELS } from './levels.js';
+import { UPGRADES, upgradeLevel } from './upgrades.js';
 
-export const LEVEL_COUNT = 3;
+export const LEVEL_COUNT = LEVELS.length;
 const MAX_SCORE_PER_LEVEL = 100_000;
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/13.5.1';
 const USERNAME_RE = /^[a-zA-Z0-9_.-]{3,20}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export class BackendError extends Error {}
 
-function validate(username, password) {
-  if (!USERNAME_RE.test(username)) {
-    throw new BackendError('Numele de utilizator trebuie să aibă 3–20 caractere: litere, cifre, „_”, „.” sau „-”.');
+// Contul se identifică fie prin nume de utilizator, fie prin email.
+const isEmail = (id) => id.includes('@');
+const validIdentifier = (id) => (isEmail(id) ? id.length <= 254 && EMAIL_RE.test(id) : USERNAME_RE.test(id));
+
+// Numele afișat în joc și în clasament: pentru email, doar partea dinainte de „@”, ca adresa să nu fie vizibilă altor jucători.
+function displayName(id) {
+  if (!isEmail(id)) return id;
+  const local = id.split('@')[0].replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 20);
+  return local.length >= 3 ? local : `${local}-pilot`.slice(0, 20);
+}
+
+function validate(identifier, password) {
+  if (!validIdentifier(identifier)) {
+    throw new BackendError(
+      isEmail(identifier)
+        ? 'Adresa de email nu e validă.'
+        : 'Numele de utilizator trebuie să aibă 3–20 caractere: litere, cifre, „_”, „.” sau „-”. Poți folosi și o adresă de email.',
+    );
   }
   if (password.length < 6 || password.length > 128) {
     throw new BackendError('Parola trebuie să aibă între 6 și 128 de caractere.');
@@ -63,6 +82,9 @@ function createLocalBackend() {
     async saveResult(level, score, completed) {
       return (await call('POST', '/api/progress', { level, score, completed })).progress;
     },
+    async buyUpgrade(id) {
+      return (await call('POST', '/api/upgrade', { id })).progress;
+    },
     async leaderboard() {
       return (await call('GET', '/api/leaderboard')).leaderboard;
     },
@@ -72,8 +94,12 @@ function createLocalBackend() {
 // ── Firebase (Auth + Firestore) ──────────────────────────────────────────────
 
 function emptyPlayer(username) {
-  return { username, unlockedLevel: 1, totalScore: 0, levels: {} };
+  return { username, unlockedLevel: 1, totalScore: 0, credits: 0, upgrades: {}, levels: {} };
 }
+
+// Jucătorii creați înainte de hangar nu au credite: pornesc cu scorul total deja obținut.
+const creditsOf = (data) => data.credits ?? data.totalScore ?? 0;
+const upgradesOf = (data) => Object.fromEntries(UPGRADES.map((u) => [u.id, upgradeLevel(data.upgrades, u.id)]));
 
 function toProgress(data) {
   const levels = [];
@@ -87,11 +113,11 @@ function toProgress(data) {
       plays: l.plays ?? 0,
     });
   }
-  return { unlockedLevel: data.unlockedLevel, totalScore: data.totalScore, levels };
+  return { unlockedLevel: data.unlockedLevel, totalScore: data.totalScore, credits: creditsOf(data), upgrades: upgradesOf(data), levels };
 }
 
 const FIREBASE_ERRORS = {
-  'auth/email-already-in-use': 'Numele de utilizator e deja folosit.',
+  'auth/email-already-in-use': 'Există deja un cont cu acest utilizator sau email.',
   'auth/invalid-credential': 'Utilizator sau parolă greșită.',
   'auth/invalid-login-credentials': 'Utilizator sau parolă greșită.',
   'auth/wrong-password': 'Utilizator sau parolă greșită.',
@@ -119,8 +145,8 @@ async function createFirebaseBackend(firebaseConfig) {
   const auth = fa.getAuth(app);
   const db = fs.getFirestore(app);
 
-  // Firebase cere email; numele de utilizator devine un email intern, nefolosit pentru trimitere.
-  const toEmail = (username) => `${username.toLowerCase()}@${firebaseConfig.projectId}.firebaseapp.com`;
+  // Firebase cere email; un nume de utilizator devine un email intern, nefolosit pentru trimitere.
+  const toEmail = (id) => (isEmail(id) ? id : `${id}@${firebaseConfig.projectId}.firebaseapp.com`).toLowerCase();
   const playerRef = (uid) => fs.doc(db, 'players', uid);
 
   async function loadPlayer(user) {
@@ -128,7 +154,7 @@ async function createFirebaseBackend(firebaseConfig) {
     const snap = await fs.getDoc(ref);
     if (snap.exists()) return snap.data();
     // Contul există în Auth, dar documentul lipsește (ex. crearea a fost întreruptă): îl refacem.
-    const username = user.displayName || user.email.split('@')[0];
+    const username = user.displayName || displayName(user.email);
     const player = emptyPlayer(username);
     await fs.setDoc(ref, { ...player, createdAt: fs.serverTimestamp(), updatedAt: fs.serverTimestamp() });
     return player;
@@ -151,8 +177,9 @@ async function createFirebaseBackend(firebaseConfig) {
       validate(username, password);
       try {
         const { user } = await fa.createUserWithEmailAndPassword(auth, toEmail(username), password);
-        await fa.updateProfile(user, { displayName: username });
-        const player = emptyPlayer(username);
+        const name = displayName(username);
+        await fa.updateProfile(user, { displayName: name });
+        const player = emptyPlayer(name);
         await fs.setDoc(playerRef(user.uid), { ...player, createdAt: fs.serverTimestamp(), updatedAt: fs.serverTimestamp() });
         return session(player);
       } catch (err) {
@@ -160,7 +187,7 @@ async function createFirebaseBackend(firebaseConfig) {
       }
     },
     async login(username, password) {
-      if (!USERNAME_RE.test(username)) throw new BackendError('Utilizator sau parolă greșită.');
+      if (!validIdentifier(username)) throw new BackendError('Utilizator sau parolă greșită.');
       try {
         const { user } = await fa.signInWithEmailAndPassword(auth, toEmail(username), password);
         return session(await loadPlayer(user));
@@ -192,7 +219,34 @@ async function createFirebaseBackend(firebaseConfig) {
           };
           const totalScore = Object.values(levels).reduce((sum, l) => sum + l.bestScore, 0);
           const unlockedLevel = completed ? Math.max(d.unlockedLevel, Math.min(level + 1, LEVEL_COUNT)) : d.unlockedLevel;
-          const next = { ...d, levels, totalScore, unlockedLevel, updatedAt: fs.serverTimestamp() };
+          const credits = creditsOf(d) + score;
+          const next = { ...d, levels, totalScore, unlockedLevel, credits, upgrades: upgradesOf(d), updatedAt: fs.serverTimestamp() };
+          tx.set(ref, next);
+          return next;
+        });
+        return toProgress(data);
+      } catch (err) {
+        throw err instanceof BackendError ? err : firebaseError(err);
+      }
+    },
+    async buyUpgrade(id) {
+      const uid = auth.currentUser?.uid;
+      if (!uid) throw new BackendError('Nu ești autentificat.');
+      const upgrade = UPGRADES.find((u) => u.id === id);
+      if (!upgrade) throw new BackendError('Upgrade necunoscut.');
+      try {
+        const data = await fs.runTransaction(db, async (tx) => {
+          const ref = playerRef(uid);
+          const snap = await tx.get(ref);
+          if (!snap.exists()) throw new BackendError('Profilul jucătorului lipsește.');
+          const d = snap.data();
+          const upgrades = upgradesOf(d);
+          const current = upgrades[id];
+          if (current >= upgrade.costs.length) throw new BackendError('Upgrade-ul e deja la nivel maxim.');
+          const cost = upgrade.costs[current];
+          const credits = creditsOf(d);
+          if (credits < cost) throw new BackendError('Nu ai destule credite.');
+          const next = { ...d, credits: credits - cost, upgrades: { ...upgrades, [id]: current + 1 }, updatedAt: fs.serverTimestamp() };
           tx.set(ref, next);
           return next;
         });

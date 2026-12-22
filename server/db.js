@@ -2,8 +2,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LEVELS } from '../public/js/levels.js';
+import { UPGRADES, upgradeLevel } from '../public/js/upgrades.js';
 
-export const LEVEL_COUNT = 3;
+export const LEVEL_COUNT = LEVELS.length;
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dbPath = process.env.DB_PATH || join(root, 'data', 'zeppelin.db');
@@ -33,6 +35,8 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS progress (
     user_id        INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     unlocked_level INTEGER NOT NULL DEFAULT 1,
+    credits        INTEGER NOT NULL DEFAULT 0,
+    upgrades       TEXT NOT NULL DEFAULT '{}',
     updated_at     TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
@@ -47,6 +51,18 @@ db.exec(`
   );
 `);
 
+// Migrare pentru bazele create înainte de hangar: creditele pornesc de la scorul deja obținut.
+const progressColumns = db.prepare('PRAGMA table_info(progress)').all().map((c) => c.name);
+if (!progressColumns.includes('credits')) {
+  db.exec(`
+    ALTER TABLE progress ADD COLUMN credits INTEGER NOT NULL DEFAULT 0;
+    UPDATE progress SET credits = (SELECT COALESCE(SUM(best_score), 0) FROM level_scores WHERE level_scores.user_id = progress.user_id);
+  `);
+}
+if (!progressColumns.includes('upgrades')) {
+  db.exec(`ALTER TABLE progress ADD COLUMN upgrades TEXT NOT NULL DEFAULT '{}'`);
+}
+
 const q = {
   insertUser: db.prepare('INSERT INTO users (username, password_hash, salt) VALUES (?, ?, ?)'),
   userByName: db.prepare('SELECT * FROM users WHERE username = ?'),
@@ -57,7 +73,7 @@ const q = {
     WHERE s.token_hash = ? AND s.expires_at > ?`),
   deleteSession: db.prepare('DELETE FROM sessions WHERE token_hash = ?'),
   purgeSessions: db.prepare('DELETE FROM sessions WHERE expires_at <= ?'),
-  progress: db.prepare('SELECT unlocked_level FROM progress WHERE user_id = ?'),
+  progress: db.prepare('SELECT unlocked_level, credits, upgrades FROM progress WHERE user_id = ?'),
   levelScores: db.prepare('SELECT level, best_score, completed, plays FROM level_scores WHERE user_id = ? ORDER BY level'),
   upsertScore: db.prepare(`
     INSERT INTO level_scores (user_id, level, best_score, completed, plays) VALUES (?, ?, ?, ?, 1)
@@ -69,6 +85,9 @@ const q = {
   unlock: db.prepare(`
     UPDATE progress SET unlocked_level = MAX(unlocked_level, ?), updated_at = datetime('now')
     WHERE user_id = ?`),
+  addCredits: db.prepare(`UPDATE progress SET credits = credits + ?, updated_at = datetime('now') WHERE user_id = ?`),
+  setUpgrades: db.prepare(`
+    UPDATE progress SET credits = ?, upgrades = ?, updated_at = datetime('now') WHERE user_id = ?`),
   leaderboard: db.prepare(`
     SELECT u.username, SUM(ls.best_score) AS total, SUM(ls.completed) AS completed
     FROM level_scores ls JOIN users u ON u.id = ls.user_id
@@ -112,16 +131,55 @@ export function getProgress(userId) {
   return {
     unlockedLevel: row?.unlocked_level ?? 1,
     totalScore: levels.reduce((sum, l) => sum + l.bestScore, 0),
+    credits: row?.credits ?? 0,
+    upgrades: parseUpgrades(row?.upgrades),
     levels,
   };
+}
+
+function parseUpgrades(json) {
+  let raw = {};
+  try {
+    raw = JSON.parse(json || '{}');
+  } catch {}
+  return Object.fromEntries(UPGRADES.map((u) => [u.id, upgradeLevel(raw, u.id)]));
 }
 
 export function saveLevelResult(userId, level, score, completed) {
   db.exec('BEGIN');
   try {
     q.upsertScore.run(userId, level, score, completed ? 1 : 0);
+    q.addCredits.run(score, userId);
     if (completed && level < LEVEL_COUNT) q.unlock.run(level + 1, userId);
     db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+// Cumpără nivelul următor al unui upgrade. Întoarce un mesaj de eroare sau null.
+export function buyUpgrade(userId, id) {
+  const upgrade = UPGRADES.find((u) => u.id === id);
+  if (!upgrade) return 'Upgrade necunoscut.';
+  db.exec('BEGIN');
+  try {
+    const row = q.progress.get(userId);
+    const upgrades = parseUpgrades(row.upgrades);
+    const current = upgrades[id];
+    if (current >= upgrade.costs.length) {
+      db.exec('ROLLBACK');
+      return 'Upgrade-ul e deja la nivel maxim.';
+    }
+    const cost = upgrade.costs[current];
+    if (row.credits < cost) {
+      db.exec('ROLLBACK');
+      return 'Nu ai destule credite.';
+    }
+    upgrades[id] = current + 1;
+    q.setUpgrades.run(row.credits - cost, JSON.stringify(upgrades), userId);
+    db.exec('COMMIT');
+    return null;
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;

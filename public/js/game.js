@@ -1,18 +1,15 @@
-import { ENEMY_TYPES, BOSS, LEVELS } from './levels.js';
+import { ENEMY_TYPES, BOSSES, LEVELS } from './levels.js';
+import { shipStats } from './upgrades.js';
 
 // Lumea jocului are dimensiuni fixe; canvas-ul se scalează pe ecran.
 export const W = 480;
 export const H = 720;
 
-const PLAYER_SPEED = 330;
-const FIRE_COOLDOWN = 0.17;
+// Viteza, cadența, viețile, scutul, damage-ul și durata power-up-ului vin din upgrade-uri (upgrades.js).
 const BULLET_SPEED = 620;
-const START_LIVES = 3;
-const MAX_LIVES = 5;
+const MAX_LIVES = 6;
 const INVULN_TIME = 2;
-const TRIPLE_TIME = 10;
 const MAX_SHOTS = 9; // 1 → 3 → 9: fiecare power-up „III” triplează gloanțele
-const ESCAPE_PENALTY = 50;
 const LIFE_BONUS = 500;
 
 const rand = (min, max) => min + Math.random() * (max - min);
@@ -30,12 +27,13 @@ function pickWeighted(mix) {
 }
 
 export class Game {
-  constructor(canvas, { sfx, onEnd, onPauseChange }) {
+  constructor(canvas, { sfx, onEnd, onPauseChange, onError }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.sfx = sfx;
     this.onEnd = onEnd;
     this.onPauseChange = onPauseChange;
+    this.onError = onError;
     this.keys = new Set();
     this.pointer = null;
     this.raf = 0;
@@ -67,10 +65,12 @@ export class Game {
 
   // ── Ciclu de viață ─────────────────────────────────────────────────────────
 
-  start(levelId) {
+  start(levelId, upgrades = {}) {
     this.level = LEVELS.find((l) => l.id === levelId);
-    this.speedMul = 1 + (levelId - 1) * 0.12;
-    this.player = { x: W / 2, y: H - 90, r: 15, lives: START_LIVES, cooldown: 0, invuln: 1.5, triple: 0, shots: 1 };
+    this.stats = shipStats(upgrades);
+    this.speedMul = 1 + (levelId - 1) * 0.08;
+    const { lives, shield } = this.stats;
+    this.player = { x: W / 2, y: H - 90, r: 15, lives, shield, cooldown: 0, invuln: 1.5, triple: 0, shots: 1 };
     this.bullets = [];
     this.enemies = [];
     this.enemyBullets = [];
@@ -88,6 +88,8 @@ export class Game {
     this.state = 'intro';
     this.endTimer = 0;
     this.result = null;
+    this.ended = false;
+    this.crashed = false;
     this.paused = false;
     this.keys.clear();
     this.showBanner(`NIVELUL ${levelId}`, this.level.name, 2.4);
@@ -160,11 +162,20 @@ export class Game {
   // ── Bucla principală ───────────────────────────────────────────────────────
 
   frame(now) {
+    // Următorul frame se programează primul, ca o eroare să nu oprească bucla (ecran negru).
+    this.raf = requestAnimationFrame(this.frame);
     const dt = Math.min((now - this.last) / 1000, 1 / 30);
     this.last = now;
-    if (!this.paused) this.update(dt);
-    this.render();
-    this.raf = requestAnimationFrame(this.frame);
+    try {
+      if (!this.paused) this.update(dt);
+      this.render();
+    } catch (err) {
+      if (this.crashed) return;
+      this.crashed = true;
+      console.error(err);
+      cancelAnimationFrame(this.raf);
+      this.onError?.(err);
+    }
   }
 
   update(dt) {
@@ -216,14 +227,15 @@ export class Game {
       dx *= Math.SQRT1_2;
       dy *= Math.SQRT1_2;
     }
-    p.x += dx * PLAYER_SPEED * dt;
-    p.y += dy * PLAYER_SPEED * dt;
+    const speed = this.stats.speed;
+    p.x += dx * speed * dt;
+    p.y += dy * speed * dt;
 
     if (this.pointer) {
       const tx = this.pointer.x - p.x;
       const ty = this.pointer.y - p.y;
       const dist = Math.hypot(tx, ty);
-      const step = Math.min(dist, PLAYER_SPEED * 1.6 * dt);
+      const step = Math.min(dist, speed * 1.6 * dt);
       if (dist > 0.5) {
         p.x += (tx / dist) * step;
         p.y += (ty / dist) * step;
@@ -238,7 +250,7 @@ export class Game {
 
     const firing = this.keys.has('Space') || this.keys.has('KeyJ') || this.pointer;
     if (firing && p.cooldown <= 0 && this.state !== 'ending') {
-      p.cooldown = FIRE_COOLDOWN;
+      p.cooldown = this.stats.fireCooldown;
       // Gloanțele se împrăștie în evantai, 0.08 rad între ele.
       for (let i = 0; i < p.shots; i++) {
         const a = (i - (p.shots - 1) / 2) * 0.08;
@@ -271,9 +283,20 @@ export class Game {
       fireTimer: t.fireEvery ? rand(0.6, t.fireEvery) : 0,
       hit: 0,
       r: t.radius,
+      vx: 0,
     };
+    if (type === 'asteroid') {
+      // Asteroizii au mărimi și forme diferite; cei mari rezistă mai mult.
+      e.r = rand(18, 32);
+      e.hp = Math.round(e.r / 7);
+      e.points = Math.round(e.r * 5);
+      e.vx = rand(-35, 35);
+      e.spin = rand(-1.6, 1.6);
+      e.shape = Array.from({ length: 10 }, () => rand(0.72, 1.08));
+    }
     e.baseX = e.x;
     this.enemies.push(e);
+    return e;
   }
 
   updateEnemies(dt) {
@@ -298,26 +321,26 @@ export class Game {
         }
         default:
           e.y += e.speed * dt;
+          e.x += e.vx * dt;
+          // Navele cu deplasare laterală (mini, asteroizi) ricoșează din margini.
+          if ((e.x < e.r && e.vx < 0) || (e.x > W - e.r && e.vx > 0)) e.vx = -e.vx;
       }
       if (e.fireEvery && this.state === 'playing' && e.y > 20 && e.y < H * 0.7) {
         e.fireTimer -= dt;
         if (e.fireTimer <= 0) {
           e.fireTimer = e.fireEvery * rand(0.85, 1.2);
-          this.fireAt(e.x, e.y + e.r, 230 * this.speedMul, 0);
+          const spreads = e.spread ? [-e.spread, 0, e.spread] : [0];
+          for (const s of spreads) this.fireAt(e.x, e.y + e.r, 230 * this.speedMul, s);
           this.sfx.play('enemyShoot');
         }
       }
     }
 
+    // Navele care trec de tine dispar fără penalizare.
     for (const e of this.enemies) {
       if (e.y > H + e.r + 10 || e.x < -60 || e.x > W + 60) {
         e.dead = true;
-        if (this.state !== 'ending') {
-          this.escaped++;
-          this.score = Math.max(0, this.score - ESCAPE_PENALTY);
-          this.flash = 0.6;
-          this.floatText(clamp(e.x, 40, W - 40), H - 40, `-${ESCAPE_PENALTY}`, '#ff4d6d');
-        }
+        if (this.state !== 'ending') this.escaped++;
       }
     }
     this.enemies = this.enemies.filter((e) => !e.dead);
@@ -330,8 +353,9 @@ export class Game {
   }
 
   spawnBoss() {
-    this.boss = { ...BOSS, maxHp: BOSS.hp, x: W / 2, y: -90, r: BOSS.radius, t: 0, fireTimer: 2.2, pattern: 0, minionTimer: 4, hit: 0, entering: true };
-    this.showBanner('ATENȚIE!', 'Nava-amiral se apropie', 2.4);
+    const config = BOSSES[this.level.boss];
+    this.boss = { ...config, maxHp: config.hp, x: W / 2, y: -100, r: config.radius, t: 0, fireTimer: 2.2, pattern: 0, minionTimer: 4, hit: 0, entering: true };
+    this.showBanner('ATENȚIE!', `${config.name} se apropie`, 2.4);
     this.sfx.play('warning');
   }
 
@@ -352,11 +376,19 @@ export class Game {
     b.fireTimer -= dt;
     if (b.fireTimer <= 0) {
       b.fireTimer = b.fireEvery * (enraged ? 0.75 : 1);
-      if (b.pattern % 2 === 0) {
+      const pattern = b.patterns[b.pattern % b.patterns.length];
+      if (pattern === 'spread') {
         const count = enraged ? 7 : 5;
         for (let i = 0; i < count; i++) {
           const a = Math.PI / 2 + ((i - (count - 1) / 2) * Math.PI) / 14;
           this.enemyBullets.push({ x: b.x, y: b.y + 40, vx: Math.cos(a) * 210, vy: Math.sin(a) * 210, r: 6 });
+        }
+      } else if (pattern === 'ring') {
+        // Inel complet de gloanțe, rotit la fiecare salvă.
+        const count = enraged ? 14 : 10;
+        for (let i = 0; i < count; i++) {
+          const a = b.t + (i / count) * Math.PI * 2;
+          this.enemyBullets.push({ x: b.x, y: b.y, vx: Math.cos(a) * 165, vy: Math.sin(a) * 165, r: 5 });
         }
       } else {
         for (const s of [-0.18, 0, 0.18]) this.fireAt(b.x, b.y + 40, 290, s);
@@ -374,8 +406,8 @@ export class Game {
       b.minionTimer -= dt;
       if (b.minionTimer <= 0) {
         b.minionTimer = 4.5;
-        this.spawnEnemy('kamikaze', b.x - 50, b.y);
-        this.spawnEnemy('kamikaze', b.x + 50, b.y);
+        this.spawnEnemy(b.minion, b.x - 50, b.y);
+        this.spawnEnemy(b.minion, b.x + 50, b.y);
       }
     }
   }
@@ -407,7 +439,7 @@ export class Game {
       for (const e of this.enemies) {
         if (e.dead || !hits(b, e)) continue;
         b.dead = true;
-        e.hp--;
+        e.hp -= this.stats.damage;
         e.hit = 0.08;
         if (e.hp <= 0) this.killEnemy(e);
         else this.burst(b.x, b.y, e.color, 4, 80);
@@ -416,7 +448,7 @@ export class Game {
       const boss = this.boss;
       if (!b.dead && boss && !boss.dead && !boss.entering && hits(b, boss, -8)) {
         b.dead = true;
-        boss.hp--;
+        boss.hp -= this.stats.damage;
         boss.hit = 0.06;
         this.score += 10;
         this.burst(b.x, b.y, '#ffffff', 3, 90);
@@ -456,7 +488,10 @@ export class Game {
     this.kills++;
     this.score += e.points;
     this.floatText(e.x, e.y, `+${e.points}`, e.color);
-    const dropChance = e.type === 'gunner' ? 0.22 : 0.07;
+    if (e.splitsInto) {
+      for (const dir of [-1, 1]) this.spawnEnemy(e.splitsInto, e.x + dir * 12, e.y).vx = dir * 70;
+    }
+    const dropChance = e.type === 'gunner' || e.type === 'tank' ? 0.22 : 0.07;
     if (Math.random() < dropChance) {
       this.powerups.push({ x: e.x, y: e.y, r: 12, type: this.pickPowerup(), t: 0 });
     }
@@ -476,6 +511,14 @@ export class Game {
 
   hitPlayer() {
     const p = this.player;
+    if (p.shield > 0) {
+      p.shield--;
+      p.invuln = 1;
+      this.shake = 6;
+      this.burst(p.x, p.y, '#5ce1ff', 14, 160);
+      this.floatText(p.x, p.y - 30, 'SCUT', '#5ce1ff');
+      return this.sfx.play('shield');
+    }
     p.lives--;
     p.invuln = INVULN_TIME;
     p.triple = 0;
@@ -507,7 +550,7 @@ export class Game {
       this.floatText(p.x, p.y - 30, '+1 VIAȚĂ', '#52ffa8');
     } else if (u.type === 'triple') {
       p.shots = Math.min(MAX_SHOTS, p.shots * 3);
-      p.triple = TRIPLE_TIME;
+      p.triple = this.stats.powerTime;
       this.floatText(p.x, p.y - 30, `FOC ×${p.shots}`, '#5ce1ff');
     } else {
       const lost = p.shots > 1;
@@ -711,10 +754,19 @@ export class Game {
     ctx.beginPath();
     ctx.ellipse(0, -6, 3.5, 7, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    if (p.shield > 0) {
+      ctx.strokeStyle = `rgba(92, 225, 255, ${0.35 + Math.sin(this.time * 4) * 0.15})`;
+      ctx.lineWidth = 1.5 + p.shield;
+      ctx.beginPath();
+      ctx.arc(0, -2, 30, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
   drawEnemy(e) {
+    if (e.type === 'asteroid') return this.drawAsteroid(e);
     const ctx = this.ctx;
     ctx.save();
     ctx.translate(e.x, e.y);
@@ -764,14 +816,82 @@ export class Game {
         ctx.lineTo(-12, -14);
         ctx.lineTo(-7, -6);
         break;
+      case 'tank':
+        ctx.moveTo(-14, 22);
+        ctx.lineTo(14, 22);
+        ctx.lineTo(26, 8);
+        ctx.lineTo(26, -12);
+        ctx.lineTo(14, -22);
+        ctx.lineTo(-14, -22);
+        ctx.lineTo(-26, -12);
+        ctx.lineTo(-26, 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = e.hit > 0 ? '#ffffff' : '#1d3f73';
+        ctx.fillRect(-20, -6, 40, 6);
+        ctx.fillRect(-3, 14, 6, 16);
+        ctx.fillRect(-15, 12, 5, 12);
+        ctx.fillRect(10, 12, 5, 12);
+        ctx.beginPath();
+        break;
+      case 'splitter':
+        ctx.moveTo(0, 20);
+        ctx.lineTo(18, 0);
+        ctx.lineTo(0, -18);
+        ctx.lineTo(-18, 0);
+        ctx.closePath();
+        ctx.fill();
+        // Linia de despărțire: nava se rupe în două la distrugere.
+        ctx.strokeStyle = 'rgba(10, 10, 30, 0.8)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, -18);
+        ctx.lineTo(0, 20);
+        ctx.stroke();
+        ctx.beginPath();
+        break;
+      case 'mini':
+        ctx.moveTo(0, 11);
+        ctx.lineTo(9, -6);
+        ctx.lineTo(0, -2);
+        ctx.lineTo(-9, -6);
+        break;
     }
     ctx.closePath();
     ctx.fill();
     ctx.shadowBlur = 0;
-    ctx.fillStyle = 'rgba(10, 10, 30, 0.75)';
+    if (e.type !== 'mini') {
+      const big = e.type === 'gunner' || e.type === 'tank';
+      ctx.fillStyle = 'rgba(10, 10, 30, 0.75)';
+      ctx.beginPath();
+      ctx.arc(0, big ? 0 : 2, big ? 6 : 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  drawAsteroid(e) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.rotate(e.t * e.spin);
+    ctx.fillStyle = e.hit > 0 ? '#ffffff' : e.color;
     ctx.beginPath();
-    ctx.arc(0, e.type === 'gunner' ? 0 : 2, e.type === 'gunner' ? 6 : 4, 0, Math.PI * 2);
+    e.shape.forEach((k, i) => {
+      const a = (i / e.shape.length) * Math.PI * 2;
+      ctx[i ? 'lineTo' : 'moveTo'](Math.cos(a) * e.r * k, Math.sin(a) * e.r * k);
+    });
+    ctx.closePath();
     ctx.fill();
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(40, 30, 20, 0.45)';
+    for (const [cx, cy, cr] of [[-0.3, -0.2, 0.22], [0.35, 0.25, 0.16], [0.05, 0.45, 0.12]]) {
+      ctx.beginPath();
+      ctx.arc(cx * e.r, cy * e.r, cr * e.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -779,12 +899,14 @@ export class Game {
     const ctx = this.ctx;
     ctx.save();
     ctx.translate(b.x, b.y);
+    const size = b.radius / BOSSES.flagship.radius;
+    ctx.scale(size, size);
     const enraged = b.hp < b.maxHp / 2;
     const body = b.hit > 0 ? '#ffffff' : enraged && Math.floor(this.time * 6) % 2 ? '#ff4d6d' : b.color;
     ctx.shadowColor = b.color;
     ctx.shadowBlur = 24;
 
-    ctx.fillStyle = '#5a0f2e';
+    ctx.fillStyle = b.hull;
     ctx.beginPath();
     ctx.moveTo(-80, -10);
     ctx.lineTo(-40, -30);
@@ -877,7 +999,7 @@ export class Game {
     ctx.fillText(`NIVELUL ${this.level.id}`, W / 2, 16);
     ctx.fillStyle = '#cfd8ff';
     ctx.font = '600 12px "Orbitron", sans-serif';
-    const target = this.boss ? 'NAVA-AMIRAL' : `${Math.min(this.kills, this.level.goal)} / ${this.level.goal}`;
+    const target = this.boss ? this.boss.name.toUpperCase() : `${Math.min(this.kills, this.level.goal)} / ${this.level.goal}`;
     ctx.fillText(target, W / 2, 34);
 
     for (let i = 0; i < p.lives; i++) {
@@ -896,14 +1018,20 @@ export class Game {
     const ratio = this.boss ? Math.max(0, this.boss.hp) / this.boss.maxHp : Math.min(1, this.kills / this.level.goal);
     ctx.fillStyle = 'rgba(255,255,255,0.08)';
     ctx.fillRect(0, 50, W, 4);
-    ctx.fillStyle = this.boss ? '#ff006e' : '#00e5ff';
+    ctx.fillStyle = this.boss ? this.boss.color : '#00e5ff';
     ctx.fillRect(0, 50, W * ratio, 4);
 
+    ctx.textAlign = 'left';
+    ctx.font = '700 11px "Orbitron", sans-serif';
+    let y = 70;
     if (p.shots > 1) {
-      ctx.textAlign = 'left';
       ctx.fillStyle = '#5ce1ff';
-      ctx.font = '700 11px "Orbitron", sans-serif';
-      ctx.fillText(`FOC ×${p.shots}  ${Math.ceil(p.triple)}s`, 14, 70);
+      ctx.fillText(`FOC ×${p.shots}  ${Math.ceil(p.triple)}s`, 14, y);
+      y += 18;
+    }
+    if (p.shield > 0) {
+      ctx.fillStyle = '#a5f3ff';
+      ctx.fillText(`SCUT ×${p.shield}`, 14, y);
     }
     ctx.restore();
   }

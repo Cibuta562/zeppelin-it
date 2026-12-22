@@ -34,13 +34,19 @@
 
         <form id="auth-form" novalidate>
           <label>
-            <span>Utilizator</span>
-            <input name="username" autocomplete="username" required minlength="3" maxlength="20" pattern="[a-zA-Z0-9_.\-]{3,20}" spellcheck="false" autocapitalize="off">
+            <span>Utilizator sau email</span>
+            <input name="username" autocomplete="username" required minlength="3" maxlength="254" spellcheck="false" autocapitalize="off" autocorrect="off">
           </label>
-          <label>
+          <label for="password" class="field-label">
             <span>Parolă</span>
-            <input name="password" type="password" autocomplete="current-password" required minlength="6" maxlength="128">
           </label>
+          <div class="password-field">
+            <input id="password" name="password" type="password" autocomplete="current-password" required minlength="6" maxlength="128">
+            <button id="toggle-password" class="password-toggle" type="button" aria-label="Arată parola" aria-pressed="false" aria-controls="password">
+              <svg class="icon-show" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="icon-hide" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7c1.9 0 3.6-.6 5-1.5"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+            </button>
+          </div>
           <p id="auth-error" class="error" role="alert" hidden></p>
           <button id="auth-submit" class="btn btn-primary" type="submit">Intră în joc</button>
         </form>
@@ -65,8 +71,19 @@
             <span>Scor total</span>
             <strong id="total-score">0</strong>
           </div>
+          <p id="menu-notice" class="notice" role="status" hidden></p>
           <h2 id="menu-title" class="section-title">Alege nivelul</h2>
           <div id="levels" class="levels"></div>
+
+          <section class="hangar" aria-labelledby="hangar-title">
+            <div class="hangar-head">
+              <h2 id="hangar-title" class="section-title">Hangar</h2>
+              <p class="credits">Credite: <strong id="credits">0</strong></p>
+            </div>
+            <p class="hangar-hint">Fiecare punct câștigat într-un nivel devine un credit. Cumpărăturile nu îți scad scorul din clasament.</p>
+            <p id="hangar-error" class="error" role="alert" hidden></p>
+            <div id="upgrades" class="upgrades"></div>
+          </section>
 
           <details class="controls">
             <summary>Comenzi</summary>
@@ -74,9 +91,8 @@
               <li><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> sau <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> — mișcare</li>
               <li><kbd>Space</kbd> — foc (ține apăsat)</li>
               <li><b class="pu pu-triple">III</b> triplează gloanțele (1 → 3 → 9) · <b class="pu pu-life">+</b> viață · <b class="pu pu-single">1</b> roșu: te întoarce la un glonț, evită-l!</li>
-              <li><kbd>P</kbd> / <kbd>Esc</kbd> — pauză · <kbd>M</kbd> — sunet</li>
+              <li><kbd>P</kbd> / <kbd>Esc</kbd> — pauză · <kbd>R</kbd> — restart nivel · <kbd>M</kbd> — sunet</li>
               <li>Pe telefon: trage cu degetul, nava trage automat</li>
-              <li>Fiecare navă care trece de tine costă 50 de puncte</li>
             </ul>
           </details>
         </div>
@@ -93,7 +109,9 @@
       <div class="stage">
         <canvas id="canvas" aria-label="Zona de joc"></canvas>
         <div class="stage-buttons">
-          <button id="btn-pause" class="icon-btn" type="button" aria-label="Pauză">❚❚</button>
+          <button id="btn-home" class="icon-btn" type="button" aria-label="Înapoi la meniu" title="Meniu">⌂</button>
+          <button id="btn-restart" class="icon-btn" type="button" aria-label="Restart nivel" title="Restart (R)">↻</button>
+          <button id="btn-pause" class="icon-btn" type="button" aria-label="Pauză" title="Pauză (P)">❚❚</button>
           <button id="btn-mute" class="icon-btn" type="button" aria-label="Sunet">♪</button>
         </div>
 
@@ -101,7 +119,8 @@
           <div class="card overlay-card">
             <h2>Pauză</h2>
             <button id="btn-resume" class="btn btn-primary" type="button">Continuă</button>
-            <button id="btn-quit" class="btn btn-ghost" type="button">Abandonează nivelul</button>
+            <button id="btn-pause-restart" class="btn" type="button">Restart nivel (R)</button>
+            <button id="btn-quit" class="btn btn-ghost" type="button">Înapoi la meniu</button>
           </div>
         </div>
 
@@ -112,10 +131,11 @@
               <div><dt>Scor</dt><dd id="result-score"></dd></div>
               <div><dt>Nave distruse</dt><dd id="result-kills"></dd></div>
               <div><dt>Record nivel</dt><dd id="result-best"></dd></div>
+              <div><dt>Credite câștigate</dt><dd id="result-credits"></dd></div>
             </dl>
             <p id="result-save" class="save-status"></p>
             <button id="btn-next" class="btn btn-primary" type="button">Nivelul următor</button>
-            <button id="btn-retry" class="btn" type="button">Joacă din nou</button>
+            <button id="btn-retry" class="btn" type="button">Joacă din nou (R)</button>
             <button id="btn-menu" class="btn btn-ghost" type="button">Meniu</button>
           </div>
         </div>

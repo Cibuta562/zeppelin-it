@@ -8,10 +8,23 @@ const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 zile
 export const COOKIE_NAME = 'zeppelin_session';
 
 const USERNAME_RE = /^[a-zA-Z0-9_.-]{3,20}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Contul se identifică fie prin nume de utilizator, fie prin email.
+const isEmail = (id) => id.includes('@');
+
+// Numele afișat altor jucători: pentru email, doar partea dinainte de „@”.
+export function displayName(id) {
+  if (!isEmail(id)) return id;
+  const local = id.split('@')[0].replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 20);
+  return local.length >= 3 ? local : `${local}-pilot`.slice(0, 20);
+}
 
 export function validateCredentials(username, password) {
-  if (typeof username !== 'string' || !USERNAME_RE.test(username)) {
-    return 'Numele de utilizator trebuie să aibă 3–20 caractere: litere, cifre, „_”, „.” sau „-”.';
+  if (typeof username !== 'string') return 'Completează utilizatorul sau emailul.';
+  if (isEmail(username) && (username.length > 254 || !EMAIL_RE.test(username))) return 'Adresa de email nu e validă.';
+  if (!isEmail(username) && !USERNAME_RE.test(username)) {
+    return 'Numele de utilizator trebuie să aibă 3–20 caractere: litere, cifre, „_”, „.” sau „-”. Poți folosi și o adresă de email.';
   }
   if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
     return 'Parola trebuie să aibă între 6 și 128 de caractere.';

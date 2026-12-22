@@ -1,7 +1,9 @@
 rules_version = '2';
 
 // Un document per jucător: players/{uid}
-// { username, unlockedLevel, totalScore, levels: { "1": { bestScore, completed, plays }, ... }, createdAt, updatedAt }
+// { username, unlockedLevel, totalScore, credits, upgrades: { fireRate, speed, ... },
+//   levels: { "1": { bestScore, completed, plays }, ... }, createdAt, updatedAt }
+// Limitele de aici trebuie ținute în pas cu public/js/levels.js (6 niveluri) și public/js/upgrades.js.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -10,15 +12,35 @@ service cloud.firestore {
     }
 
     function validLevels(levels) {
-      return levels is map && levels.keys().hasOnly(['1', '2', '3']);
+      return levels is map && levels.keys().hasOnly(['1', '2', '3', '4', '5', '6']);
+    }
+
+    function upgradeIn(u, id, max) {
+      return u.get(id, 0) is int && u.get(id, 0) >= 0 && u.get(id, 0) <= max;
+    }
+
+    function validUpgrades(u) {
+      return u is map
+        && u.keys().hasOnly(['fireRate', 'speed', 'armor', 'shield', 'damage', 'powerTime'])
+        && upgradeIn(u, 'fireRate', 3) && upgradeIn(u, 'speed', 3) && upgradeIn(u, 'armor', 2)
+        && upgradeIn(u, 'shield', 3) && upgradeIn(u, 'damage', 2) && upgradeIn(u, 'powerTime', 2);
     }
 
     function validPlayer(d) {
-      return d.keys().hasOnly(['username', 'unlockedLevel', 'totalScore', 'levels', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['username', 'unlockedLevel', 'totalScore', 'credits', 'upgrades', 'levels', 'createdAt', 'updatedAt'])
         && d.username is string && d.username.matches('^[a-zA-Z0-9_.-]{3,20}$')
-        && d.unlockedLevel is int && d.unlockedLevel >= 1 && d.unlockedLevel <= 3
-        && d.totalScore is int && d.totalScore >= 0 && d.totalScore <= 300000
+        && d.unlockedLevel is int && d.unlockedLevel >= 1 && d.unlockedLevel <= 6
+        && d.totalScore is int && d.totalScore >= 0 && d.totalScore <= 600000
+        && d.get('credits', 0) is int && d.get('credits', 0) >= 0
+        && validUpgrades(d.get('upgrades', {}))
         && validLevels(d.levels);
+    }
+
+    // Un upgrade nu scade și crește cu cel mult un nivel per scriere.
+    function upgradeStep(id) {
+      let before = resource.data.get('upgrades', {}).get(id, 0);
+      let after = request.resource.data.get('upgrades', {}).get(id, 0);
+      return after >= before && after <= before + 1;
     }
 
     match /players/{uid} {
@@ -28,14 +50,20 @@ service cloud.firestore {
       allow create: if signedIn() && request.auth.uid == uid
         && validPlayer(request.resource.data)
         && request.resource.data.unlockedLevel == 1
-        && request.resource.data.totalScore == 0;
+        && request.resource.data.totalScore == 0
+        && request.resource.data.get('credits', 0) == 0
+        && request.resource.data.get('upgrades', {}).keys().size() == 0;
 
-      // Numele nu se schimbă, iar nivelurile se deblochează câte unul.
+      // Numele nu se schimbă, nivelurile se deblochează câte unul, creditele cresc cu cel mult
+      // un nivel jucat (100.000) per scriere, iar upgrade-urile urcă treptat.
       allow update: if signedIn() && request.auth.uid == uid
         && validPlayer(request.resource.data)
         && request.resource.data.username == resource.data.username
         && request.resource.data.unlockedLevel >= resource.data.unlockedLevel
-        && request.resource.data.unlockedLevel <= resource.data.unlockedLevel + 1;
+        && request.resource.data.unlockedLevel <= resource.data.unlockedLevel + 1
+        && request.resource.data.get('credits', 0) <= resource.data.get('credits', resource.data.totalScore) + 100000
+        && upgradeStep('fireRate') && upgradeStep('speed') && upgradeStep('armor')
+        && upgradeStep('shield') && upgradeStep('damage') && upgradeStep('powerTime');
 
       allow delete: if false;
     }

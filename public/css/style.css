@@ -651,3 +651,169 @@ canvas {
 .pu-triple { color: #5ce1ff; }
 .pu-life { color: var(--ok); }
 .pu-single { color: #fff; border-color: #ff3b3b; background: rgba(255, 30, 30, 0.35); }
+
+/* ── Parolă cu buton de afișare ──────────────────────────────────── */
+
+.password-field {
+  position: relative;
+  margin-bottom: 14px;
+}
+
+.password-field input {
+  padding-right: 52px;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.password-toggle:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.password-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.password-toggle svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.password-toggle .icon-hide,
+.password-toggle[aria-pressed='true'] .icon-show {
+  display: none;
+}
+
+.password-toggle[aria-pressed='true'] .icon-hide {
+  display: block;
+}
+
+.password-toggle[aria-pressed='true'] {
+  color: var(--accent);
+}
+
+form label.field-label {
+  margin-bottom: 0;
+}
+
+/* ── Notificări și hangar ────────────────────────────────────────── */
+
+.notice {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(255, 214, 10, 0.1);
+  border: 1px solid rgba(255, 214, 10, 0.3);
+  color: #ffe58a;
+  font-size: 0.9rem;
+}
+
+.hangar {
+  margin-top: 28px;
+}
+
+.hangar-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.credits {
+  margin: 0;
+  color: var(--muted);
+}
+
+.credits strong {
+  color: var(--warn);
+  font-family: var(--display);
+  font-size: 1.1rem;
+}
+
+.hangar-hint {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.upgrades {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.upgrade {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.upgrade-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pips {
+  display: flex;
+  gap: 4px;
+}
+
+.pips i {
+  width: 14px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.pips i.on {
+  background: var(--accent);
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.6);
+}
+
+.upgrade-desc {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.upgrade-value {
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+  color: var(--ok);
+}
+
+.upgrade-buy {
+  margin-top: auto;
+  padding: 10px 12px;
+  font-size: 0.75rem;
+}
+
+.upgrade-buy:disabled {
+  cursor: not-allowed;
+}
